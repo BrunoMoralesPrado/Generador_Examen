@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Hoja Maestra de Respuestas - {{ header.subject }}</title>
+  <style>
+    @page {
+      size: letter;
+      margin: 1.5cm;
+      @bottom-right {
+        content: "CLAVE MAESTRA CONFIDENCIAL | Pág. " counter(page) " de " counter(pages);
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 8.5pt;
+        color: #475569;
+      }
+    }
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: 9.5pt;
+      color: #0f172a;
+      margin: 0;
+    }
+    .master-banner {
+      background-color: #003B5C;
+      color: #ffffff;
+      padding: 10px 14px;
+      border-bottom: 4px solid #009CDE;
+      margin-bottom: 14px;
+    }
+    .case-card {
+      border: 1px solid #cbd5e1;
+      border-radius: 5px;
+      margin-bottom: 14px;
+      page-break-inside: avoid;
+      overflow: hidden;
+    }
+    .case-card-header {
+      background-color: #f1f5f9;
+      padding: 6px 10px;
+      font-weight: bold;
+      border-bottom: 1px solid #cbd5e1;
+      color: #003B5C;
+    }
+    .key-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 8.8pt;
+    }
+    .key-table th, .key-table td {
+      border: 1px solid #e2e8f0;
+      padding: 4px 7px;
+      text-align: left;
+    }
+    .key-table th {
+      background-color: #f8fafc;
+      color: #334155;
+    }
+    .badge-key {
+      display: inline-block;
+      background-color: #003B5C;
+      color: #ffffff;
+      font-weight: bold;
+      padding: 1px 6px;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body>
+  <div class="master-banner">
+    <div style="font-size: 13pt; font-weight: bold;">HOJA MAESTRA DE RESPUESTAS (EXCLUSIVO DOCENTE)</div>
+    <div style="font-size: 9.5pt; color: #e0f2fe; margin-top: 2px;">
+      {{ header.faculty }} | {{ header.subject }} | Docente: {{ header.professor }} | Periodo: {{ header.period }}
+    </div>
+  </div>
+
+  {% for case in cases %}
+  <div class="case-card">
+    <div class="case-card-header">
+      {{ case.case_code }} ({{ case.version_label }}) — Total de reactivos: {{ case.questions|length }}
+    </div>
+    <table class="key-table">
+      <thead>
+        <tr>
+          <th style="width: 42px;">#</th>
+          <th style="width: 130px;">Tema</th>
+          <th style="width: 85px;">Modalidad</th>
+          <th style="width: 65px;">Clave</th>
+          <th>Respuesta Correcta / Criterio de Evaluación</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for q in case.questions %}
+        <tr>
+          <td><strong>{{ q.number }}</strong></td>
+          <td>{{ q.topic }}</td>
+          <td>
+            {% if q.type.value == "multiple_choice" %}Opción Múltiple
+            {% elif q.type.value == "true_false" %}V / F
+            {% else %}Abierta{% endif %}
+          </td>
+          <td><span class="badge-key">{{ q.correct_key }}</span></td>
+          <td>{{ q.correct_text }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endfor %}
+</body>
+</html>
+

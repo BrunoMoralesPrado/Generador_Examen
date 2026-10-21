@@ -1,0 +1,1627 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Generador de Exámenes BUAP | Bruno Morales Prado & Carlos Zárate Castillo</title>
+  <!-- Google Fonts: Plus Jakarta Sans + Instrument Serif + JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'system-ui', '-apple-system', 'sans-serif'],
+            serif: ['"Instrument Serif"', 'Georgia', 'serif'],
+            mono: ['"JetBrains Mono"', 'monospace']
+          },
+          colors: {
+            canvas: '#F2F5F8',
+            ink: '#0F172A',
+            buap: {
+              navy: '#003B5C',
+              deep: '#00263D',
+              darker: '#001B2E',
+              celeste: '#009CDE',
+              light: '#E6F4FB'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <!-- Vue 3 Global Build (Composition API) -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <style>
+    [v-cloak] { display: none; }
+    body {
+      background-color: #F2F5F8;
+      color: #0F172A;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .rail-pattern {
+      background-color: #002B45;
+      background-image:
+        radial-gradient(circle at 15% 12%, rgba(0, 156, 222, 0.22) 0%, transparent 45%),
+        radial-gradient(circle at 88% 90%, rgba(0, 156, 222, 0.15) 0%, transparent 50%),
+        linear-gradient(180deg, #003B5C 0%, #002238 100%);
+    }
+    .studio-card {
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03), 0 8px 24px -6px rgba(15, 23, 42, 0.04);
+    }
+    .paper-sheet {
+      background: #FFFFFF;
+      border: 1px solid #CBD5E1;
+      box-shadow:
+        0 10px 30px -5px rgba(0, 59, 92, 0.10),
+        0 2px 6px rgba(15, 23, 42, 0.05);
+    }
+    .btn-cta-celeste {
+      background: linear-gradient(180deg, #00A8EE 0%, #009CDE 100%);
+      color: #FFFFFF;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 4px 14px rgba(0, 156, 222, 0.32);
+      transition: all 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .btn-cta-celeste:hover:not(:disabled) {
+      background: linear-gradient(180deg, #0CB2F7 0%, #008CC7 100%);
+      transform: translateY(-1px);
+    }
+    .btn-cta-navy {
+      background: linear-gradient(180deg, #00466E 0%, #003B5C 100%);
+      color: #FFFFFF;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 4px 12px rgba(0, 59, 92, 0.22);
+      transition: all 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .btn-cta-navy:hover:not(:disabled) {
+      background: #002B45;
+      transform: translateY(-1px);
+    }
+    .drag-active {
+      border-color: #009CDE !important;
+      background-color: #E6F4FB !important;
+    }
+    input[type="range"] {
+      accent-color: #009CDE;
+    }
+  </style>
+</head>
+<body class="min-h-screen font-sans selection:bg-buap-celeste/20 selection:text-buap-navy">
+  <div id="app" v-cloak class="min-h-screen flex flex-col lg:flex-row">
+
+    <!-- ======================================================================= -->
+    <!-- RIEL DE MANDO IZQUIERDO (IDENTIDAD BUAP + PASOS + ESTADO EN VIVO)       -->
+    <!-- ======================================================================= -->
+    <aside class="rail-pattern text-white w-full lg:w-[330px] xl:w-[350px] shrink-0 lg:min-h-screen lg:sticky lg:top-0 lg:h-screen flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-white/10 z-20">
+      <div class="p-6 space-y-6 overflow-y-auto">
+        <!-- Escudo Oficial BUAP y Marca -->
+        <div class="flex items-center gap-4">
+          <div class="w-16 h-16 rounded-full bg-white p-1.5 shadow-lg ring-2 ring-buap-celeste/70 shrink-0 flex items-center justify-center">
+            <img
+              v-if="buapLogoRawUri || buapLogoUri"
+              :src="buapLogoRawUri || buapLogoUri"
+              alt="Escudo Oficial BUAP"
+              class="w-full h-full object-contain"
+            />
+            <span v-else class="text-buap-navy font-bold text-xs font-mono">BUAP</span>
+          </div>
+          <div>
+            <span class="inline-block text-[10px] font-mono uppercase tracking-[0.16em] text-buap-celeste font-semibold bg-white/10 px-2 py-0.5 rounded">
+              BUAP · 1578
+            </span>
+            <h1 class="text-lg font-extrabold tracking-tight leading-tight mt-1 text-white">
+              Generador de Exámenes
+            </h1>
+            <p class="text-xs text-sky-200/85 mt-0.5">
+              Varios exámenes distintos en segundos, sin errores al calificar.
+            </p>
+          </div>
+        </div>
+
+        <!-- Navegación Vertical de Estudio (Rompe el Stepper Horizontal de IA) -->
+        <div class="space-y-2">
+          <div class="text-[11px] uppercase tracking-[0.12em] text-sky-300/70 font-semibold px-1">
+            Pasos de armado
+          </div>
+
+          <!-- Paso 1 -->
+          <button
+            @click="currentStep = 1"
+            class="w-full flex items-center gap-3.5 p-3 rounded-xl text-left transition-all border"
+            :class="currentStep === 1
+              ? 'bg-white text-buap-navy border-white shadow-md'
+              : 'bg-white/[0.05] hover:bg-white/[0.1] text-white border-white/10'"
+          >
+            <span
+              class="font-serif italic text-2xl leading-none w-8 text-center shrink-0"
+              :class="currentStep === 1 ? 'text-buap-celeste font-bold' : 'text-sky-300/70'"
+            >
+              01
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-bold truncate">Tus preguntas</div>
+              <div
+                class="text-[11px] truncate font-mono tabular-nums"
+                :class="currentStep === 1 ? 'text-slate-500' : 'text-sky-200/75'"
+              >
+                {{ questions.length }} en la lista · {{ Object.keys(topicsMap).length }} temas
+              </div>
+            </div>
+            <span
+              v-if="currentStep === 1"
+              class="w-2 h-2 rounded-full bg-buap-celeste shrink-0"
+            ></span>
+          </button>
+
+          <!-- Paso 2 -->
+          <button
+            @click="goToStep(2)"
+            class="w-full flex items-center gap-3.5 p-3 rounded-xl text-left transition-all border"
+            :class="currentStep === 2
+              ? 'bg-white text-buap-navy border-white shadow-md'
+              : 'bg-white/[0.05] hover:bg-white/[0.1] text-white border-white/10'"
+          >
+            <span
+              class="font-serif italic text-2xl leading-none w-8 text-center shrink-0"
+              :class="currentStep === 2 ? 'text-buap-celeste font-bold' : 'text-sky-300/70'"
+            >
+              02
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-bold truncate">Versiones y mezcla</div>
+              <div
+                class="text-[11px] truncate font-mono tabular-nums"
+                :class="currentStep === 2 ? 'text-slate-500' : 'text-sky-200/75'"
+              >
+                {{ config.num_versions }} {{ config.num_versions === 1 ? 'versión' : 'versiones' }} · {{ totalSelectedQuestions }} preg. c/u
+              </div>
+            </div>
+            <span
+              v-if="currentStep === 2"
+              class="w-2 h-2 rounded-full bg-buap-celeste shrink-0"
+            ></span>
+          </button>
+
+          <!-- Paso 3 -->
+          <button
+            @click="goToStep(3)"
+            class="w-full flex items-center gap-3.5 p-3 rounded-xl text-left transition-all border"
+            :class="currentStep === 3
+              ? 'bg-white text-buap-navy border-white shadow-md'
+              : 'bg-white/[0.05] hover:bg-white/[0.1] text-white border-white/10'"
+          >
+            <span
+              class="font-serif italic text-2xl leading-none w-8 text-center shrink-0"
+              :class="currentStep === 3 ? 'text-buap-celeste font-bold' : 'text-sky-300/70'"
+            >
+              03
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-bold truncate">Diseño y descarga</div>
+              <div
+                class="text-[11px] truncate font-mono"
+                :class="currentStep === 3 ? 'text-slate-500' : 'text-sky-200/75'"
+              >
+                {{ templateModeLabel }} · {{ config.export_formats.join(' + ').toUpperCase() }}
+              </div>
+            </div>
+            <span
+              v-if="currentStep === 3"
+              class="w-2 h-2 rounded-full bg-buap-celeste shrink-0"
+            ></span>
+          </button>
+        </div>
+
+        <!-- Tarjeta Focal de Resumen en Vivo -->
+        <div class="rounded-2xl bg-buap-darker/70 border border-white/10 p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] text-sky-300 font-medium">Tu examen actual</span>
+            <span class="inline-flex items-center gap-1.5 text-[11px] text-emerald-300 font-mono">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+              Guardado aquí
+            </span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5 pt-1">
+            <div class="bg-white/[0.05] rounded-xl p-2.5 border border-white/5">
+              <div class="text-xl font-extrabold font-mono tabular-nums text-white">{{ totalSelectedQuestions }}</div>
+              <div class="text-[11px] text-sky-200/75">Preguntas por hoja</div>
+            </div>
+            <div class="bg-white/[0.05] rounded-xl p-2.5 border border-white/5">
+              <div class="text-xl font-extrabold font-mono tabular-nums text-buap-celeste">{{ config.num_versions }}</div>
+              <div class="text-[11px] text-sky-200/75">{{ config.num_versions === 1 ? 'Versión única' : 'Versiones distintas' }}</div>
+            </div>
+          </div>
+
+          <div class="text-[11px] text-sky-200/70 leading-relaxed pt-1 border-t border-white/10">
+            Tus preguntas se quedan guardadas en este navegador ({{ storageSizeKb }} KB). Si recargas la página no pierdes nada.
+          </div>
+
+          <div class="flex gap-2 pt-1">
+            <button
+              @click="loadDemoBank(false)"
+              :disabled="isLoading"
+              class="flex-1 py-2 px-2.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-semibold transition text-center"
+            >
+              Cargar ejemplo BUAP
+            </button>
+            <button
+              @click="resetAllState"
+              class="py-2 px-2.5 rounded-lg bg-white/5 hover:bg-rose-500/30 text-sky-200 hover:text-white text-[11px] font-medium transition"
+              title="Restaurar ejemplo original"
+            >
+              Reiniciar
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pie del Riel Lateral con Créditos del Equipo -->
+      <div class="p-5 border-t border-white/10 bg-black/15 text-[11px] text-sky-200/80 space-y-1">
+        <div class="font-semibold text-white">Facultad de Ciencias de la Computación</div>
+        <div>
+          Creado por <strong class="text-white">Bruno Morales Prado</strong> y <strong class="text-white">Carlos Zárate Castillo</strong>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ======================================================================= -->
+    <!-- LIENZO PRINCIPAL DE ESTUDIO (CONTENIDO VIVO PRIMERO)                    -->
+    <!-- ======================================================================= -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Franja Superior Contextual con Acción Rápida -->
+      <div class="bg-white/80 backdrop-blur-md border-b border-slate-200/80 px-6 sm:px-10 py-3.5 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-10">
+        <div>
+          <div class="flex items-center gap-2 text-xs text-slate-500">
+            <span class="font-mono font-semibold text-buap-celeste">PASO 0{{ currentStep }}</span>
+            <span>/</span>
+            <span>{{ stepSubtitle }}</span>
+          </div>
+          <h2 class="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+            {{ stepMainTitle }}
+          </h2>
+        </div>
+
+        <!-- Un solo botón protagonista por etapa -->
+        <div class="flex items-center gap-2.5">
+          <button
+            v-if="currentStep > 1"
+            @click="currentStep = currentStep - 1"
+            class="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition"
+          >
+            Paso anterior
+          </button>
+
+          <button
+            v-if="currentStep === 1"
+            @click="goToStep(2)"
+            class="btn-cta-navy px-5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2"
+          >
+            <span>Elegir cuántas preguntas entran</span>
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>
+            </svg>
+          </button>
+
+          <button
+            v-else-if="currentStep === 2"
+            @click="goToStep(3)"
+            class="btn-cta-navy px-5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2"
+          >
+            <span>Pasar al diseño y descarga</span>
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>
+            </svg>
+          </button>
+
+          <button
+            v-else
+            @click="generateAndDownloadExams"
+            :disabled="isGenerating || config.export_formats.length === 0 || totalSelectedQuestions === 0"
+            class="btn-cta-celeste px-6 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 disabled:opacity-50"
+          >
+            <svg v-if="!isGenerating" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span v-if="isGenerating">Armando tus exámenes...</span>
+            <span v-else>Crear y descargar exámenes</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Aviso / Notificación -->
+      <div v-if="notification.message" class="px-6 sm:px-10 pt-5">
+        <div
+          class="px-4 py-3 rounded-xl border flex items-center justify-between gap-3 text-xs font-medium shadow-sm"
+          :class="{
+            'bg-emerald-50 border-emerald-200 text-emerald-900': notification.type === 'success',
+            'bg-rose-50 border-rose-200 text-rose-900': notification.type === 'error',
+            'bg-white border-slate-200 text-slate-800': notification.type === 'info'
+          }"
+        >
+          <div class="flex items-center gap-2.5">
+            <span
+              class="w-2 h-2 rounded-full shrink-0"
+              :class="{
+                'bg-emerald-500': notification.type === 'success',
+                'bg-rose-500': notification.type === 'error',
+                'bg-buap-celeste': notification.type === 'info'
+              }"
+            ></span>
+            <span>{{ notification.message }}</span>
+          </div>
+          <button @click="notification.message = ''" class="text-xs font-semibold text-slate-500 hover:text-slate-900">
+            Cerrar
+          </button>
+        </div>
+      </div>
+
+      <!-- CONTENIDO DE CADA ETAPA -->
+      <main class="px-6 sm:px-10 py-6 flex-1 space-y-6">
+
+        <!-- ================================================================= -->
+        <!-- ETAPA 01: TUS PREGUNTAS (JERARQUÍA INVERTIDA: BANCO A LA VISTA)   -->
+        <!-- ================================================================= -->
+        <section v-if="currentStep === 1" class="space-y-6">
+
+          <!-- Barra de Importación Rápida + Plantillas Descargables (Compacta, no roba toda la pantalla) -->
+          <div class="studio-card rounded-2xl p-4 sm:p-5 bg-gradient-to-r from-white via-white to-buap-light/40">
+            <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-center">
+              <!-- Dropzone Compacto Interactivo (7 cols) -->
+              <div
+                @dragover.prevent="isDragging = true"
+                @dragleave.prevent="isDragging = false"
+                @drop.prevent="handleFileDrop"
+                :class="{ 'drag-active': isDragging }"
+                @click="$refs.fileInput.click()"
+                class="xl:col-span-7 border-2 border-dashed border-buap-celeste/40 hover:border-buap-celeste rounded-xl p-4 flex items-center gap-4 cursor-pointer bg-buap-light/20 transition group"
+              >
+                <input
+                  ref="fileInput"
+                  type="file"
+                  accept=".xlsx,.xls,.csv,.docx,.txt"
+                  class="hidden"
+                  @change="handleFileSelect"
+                />
+                <div class="w-12 h-12 rounded-xl bg-buap-navy text-white flex items-center justify-center shrink-0 shadow-sm group-hover:bg-buap-celeste transition">
+                  <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="17 8 12 3 7 8"/>
+                    <line x1="12" y1="3" x2="12" y2="15"/>
+                  </svg>
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="text-sm font-bold text-slate-900">
+                    Sube tu archivo de preguntas <span class="text-buap-celeste underline">haciendo clic aquí</span> o arrástralo
+                  </div>
+                  <div class="text-xs text-slate-500 mt-0.5">
+                    Acepta hojas de <strong>Excel (.xlsx, .csv)</strong>, documentos de <strong>Word (.docx)</strong> o <strong>Texto (.txt)</strong>.
+                  </div>
+                </div>
+                <div v-if="lastUploadedFilename" class="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-slate-200 text-xs font-mono text-buap-navy shrink-0">
+                  <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                  <span class="truncate max-w-[150px]">{{ lastUploadedFilename }}</span>
+                </div>
+              </div>
+
+              <!-- Descarga de Plantillas de Ejemplo (5 cols) -->
+              <div class="xl:col-span-5 flex flex-col justify-between gap-2 pl-0 xl:pl-3 xl:border-l border-slate-200/80">
+                <div class="text-xs font-semibold text-slate-700">
+                  ¿Aún no tienes tu archivo? Descarga una plantilla lista para llenar:
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  <a
+                    v-for="tpl in [
+                      { fmt: 'xlsx', label: 'Plantilla Excel' },
+                      { fmt: 'docx', label: 'Plantilla Word' },
+                      { fmt: 'csv', label: 'CSV' },
+                      { fmt: 'txt', label: 'Texto (.txt)' }
+                    ]"
+                    :key="tpl.fmt"
+                    :href="'/api/templates/download/' + tpl.fmt"
+                    class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-buap-navy hover:text-white text-slate-700 text-xs font-semibold transition inline-flex items-center gap-1.5"
+                  >
+                    <svg class="w-3.5 h-3.5 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                      <polyline points="7 10 12 15 17 10"/>
+                      <line x1="12" y1="15" x2="12" y2="3"/>
+                    </svg>
+                    <span>{{ tpl.label }}</span>
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Lienzo Protagonista: Lista y Edición Directa de Preguntas -->
+          <div class="studio-card rounded-2xl overflow-hidden">
+            <!-- Barra de Herramientas del Banco -->
+            <div class="p-5 border-b border-slate-100 bg-slate-50/60 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <!-- Píldoras de Filtro Rápido por Tipo -->
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button
+                  @click="filterType = 'ALL'"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+                  :class="filterType === 'ALL' ? 'bg-buap-navy text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'"
+                >
+                  Todas ({{ questions.length }})
+                </button>
+                <button
+                  @click="filterType = 'multiple_choice'"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+                  :class="filterType === 'multiple_choice' ? 'bg-buap-navy text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'"
+                >
+                  Opción múltiple ({{ typeCounts.multiple_choice }})
+                </button>
+                <button
+                  @click="filterType = 'true_false'"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+                  :class="filterType === 'true_false' ? 'bg-buap-navy text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'"
+                >
+                  Verdadero o falso ({{ typeCounts.true_false }})
+                </button>
+                <button
+                  @click="filterType = 'open_question'"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold transition"
+                  :class="filterType === 'open_question' ? 'bg-buap-navy text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'"
+                >
+                  Abiertas ({{ typeCounts.open_question }})
+                </button>
+              </div>
+
+              <!-- Buscador, Filtro por Tema y Botón Agregar -->
+              <div class="flex flex-wrap items-center gap-2.5">
+                <div class="relative">
+                  <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                  </svg>
+                  <input
+                    v-model="searchQuery"
+                    type="text"
+                    placeholder="Buscar palabra en preguntas..."
+                    class="pl-9 pr-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:border-buap-celeste w-52"
+                  />
+                </div>
+
+                <select
+                  v-model="filterTopic"
+                  class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:border-buap-celeste"
+                >
+                  <option value="ALL">Todos los temas ({{ Object.keys(topicsMap).length }})</option>
+                  <option v-for="(count, tName) in topicsMap" :key="tName" :value="tName">
+                    {{ tName }} ({{ count }})
+                  </option>
+                </select>
+
+                <button
+                  @click="addNewQuestion"
+                  class="px-3.5 py-1.5 rounded-xl bg-buap-celeste hover:bg-sky-500 text-white text-xs font-bold transition inline-flex items-center gap-1.5 shadow-sm"
+                >
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                    <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                  </svg>
+                  <span>Escribir pregunta nueva</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Estado Vacío -->
+            <div v-if="questions.length === 0" class="text-center py-16 px-4">
+              <p class="text-base font-bold text-slate-800">Todavía no hay preguntas cargadas</p>
+              <p class="text-xs text-slate-500 mt-1 mb-5">
+                Sube tu archivo arriba o prueba el generador con las 18 preguntas de ejemplo de la BUAP.
+              </p>
+              <button
+                @click="loadDemoBank(false)"
+                class="btn-cta-navy px-5 py-2.5 rounded-xl text-xs font-bold"
+              >
+                Cargar las 18 preguntas de ejemplo BUAP
+              </button>
+            </div>
+
+            <!-- Tarjetas de Preguntas Editables -->
+            <div v-else class="divide-y divide-slate-100">
+              <div
+                v-for="(q, idx) in filteredQuestions"
+                :key="q.id"
+                class="p-5 sm:p-6 hover:bg-slate-50/50 transition space-y-3.5"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-2.5 flex-wrap">
+                    <span class="w-8 h-7 rounded-lg bg-buap-navy text-white font-mono font-bold text-xs flex items-center justify-center tabular-nums">
+                      {{ String(getOriginalIndex(q.id) + 1).padStart(2, '0') }}
+                    </span>
+
+                    <!-- Tema Editable -->
+                    <div class="flex items-center gap-1.5 bg-slate-100/80 border border-slate-200 rounded-lg px-2.5 py-1 focus-within:bg-white focus-within:border-buap-celeste">
+                      <span class="text-[11px] text-slate-500">Tema:</span>
+                      <input
+                        v-model="q.topic"
+                        @change="onTopicEdited"
+                        type="text"
+                        class="text-xs font-bold text-buap-navy bg-transparent focus:outline-none w-44"
+                        placeholder="Tema General"
+                      />
+                    </div>
+
+                    <!-- Tipo de Pregunta -->
+                    <select
+                      v-model="q.type"
+                      @change="onQuestionTypeChanged(q)"
+                      class="px-2.5 py-1 rounded-lg border text-xs font-semibold focus:outline-none"
+                      :class="{
+                        'bg-sky-50 border-sky-200 text-buap-navy': q.type === 'multiple_choice',
+                        'bg-indigo-50 border-indigo-200 text-indigo-900': q.type === 'true_false',
+                        'bg-amber-50 border-amber-200 text-amber-900': q.type === 'open_question'
+                      }"
+                    >
+                      <option value="multiple_choice">Opción múltiple</option>
+                      <option value="true_false">Verdadero o falso</option>
+                      <option value="open_question">Pregunta abierta</option>
+                    </select>
+                  </div>
+
+                  <button
+                    @click="removeQuestion(q.id)"
+                    class="text-xs text-slate-400 hover:text-rose-600 font-medium px-2 py-1 rounded transition inline-flex items-center gap-1"
+                  >
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="3 6 5 6 21 6"/>
+                      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                    </svg>
+                    <span>Quitar pregunta</span>
+                  </button>
+                </div>
+
+                <!-- Enunciado Editable -->
+                <div>
+                  <textarea
+                    v-model="q.stem"
+                    rows="2"
+                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-900 focus:outline-none focus:border-buap-celeste transition leading-relaxed"
+                    placeholder="Escribe aquí la pregunta..."
+                  ></textarea>
+                </div>
+
+                <!-- Opciones si es Opción Múltiple -->
+                <div v-if="q.type === 'multiple_choice'" class="space-y-2">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs text-slate-500">
+                      Toca la letra del inciso que sea la <strong>respuesta correcta</strong>:
+                    </span>
+                    <div class="flex gap-1.5">
+                      <button
+                        v-if="q.options.length < 5"
+                        @click="addOption(q)"
+                        class="text-xs px-2.5 py-0.5 rounded-md border border-slate-200 hover:bg-slate-100 text-slate-700 font-medium"
+                      >
+                        + Agregar inciso
+                      </button>
+                      <button
+                        v-if="q.options.length > 2"
+                        @click="removeLastOption(q)"
+                        class="text-xs px-2.5 py-0.5 rounded-md border border-slate-200 hover:bg-slate-100 text-slate-700 font-medium"
+                      >
+                        - Quitar último
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    <div
+                      v-for="(optText, optIdx) in q.options"
+                      :key="optIdx"
+                      class="flex items-center gap-2 p-1.5 rounded-xl border transition"
+                      :class="q.correct_answer === optionLetters[optIdx]
+                        ? 'border-buap-celeste bg-buap-light/50 ring-1 ring-buap-celeste/40'
+                        : 'border-slate-200 bg-white'"
+                    >
+                      <button
+                        type="button"
+                        @click="q.correct_answer = optionLetters[optIdx]"
+                        class="w-7 h-7 rounded-lg font-mono font-bold text-xs flex items-center justify-center shrink-0 transition"
+                        :class="q.correct_answer === optionLetters[optIdx]
+                          ? 'bg-buap-navy text-white shadow-sm'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'"
+                      >
+                        {{ optionLetters[optIdx] }}
+                      </button>
+                      <input
+                        v-model="q.options[optIdx]"
+                        type="text"
+                        class="flex-1 text-xs bg-transparent focus:outline-none px-1 text-slate-800 font-medium"
+                        :placeholder="'Inciso ' + optionLetters[optIdx]"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Si es Verdadero o Falso -->
+                <div v-else-if="q.type === 'true_false'" class="flex items-center gap-2.5 pt-1">
+                  <span class="text-xs text-slate-500">Respuesta correcta:</span>
+                  <button
+                    type="button"
+                    @click="q.correct_answer = 'Verdadero'"
+                    class="px-3.5 py-1.5 rounded-lg text-xs font-bold border transition"
+                    :class="q.correct_answer === 'Verdadero'
+                      ? 'bg-buap-navy text-white border-buap-navy'
+                      : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'"
+                  >
+                    Verdadero
+                  </button>
+                  <button
+                    type="button"
+                    @click="q.correct_answer = 'Falso'"
+                    class="px-3.5 py-1.5 rounded-lg text-xs font-bold border transition"
+                    :class="q.correct_answer === 'Falso'
+                      ? 'bg-buap-navy text-white border-buap-navy'
+                      : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'"
+                  >
+                    Falso
+                  </button>
+                </div>
+
+                <!-- Si es Pregunta Abierta -->
+                <div v-else class="grid grid-cols-1 md:grid-cols-4 gap-3 pt-1">
+                  <div class="md:col-span-3">
+                    <label class="block text-xs text-slate-500 mb-1">
+                      Qué debe responder el alumno (solo aparece en tu hoja de respuestas):
+                    </label>
+                    <input
+                      v-model="q.correct_answer"
+                      type="text"
+                      class="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-buap-celeste"
+                    />
+                  </div>
+                  <div>
+                    <label class="block text-xs text-slate-500 mb-1">
+                      Renglones para escribir:
+                    </label>
+                    <input
+                      v-model.number="q.open_lines"
+                      type="number"
+                      min="1"
+                      max="15"
+                      class="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-mono font-bold tabular-nums"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================= -->
+        <!-- ETAPA 02: VERSIONES Y MEZCLA (SLIDERS + TARJETA ANCLA OSCURA)     -->
+        <!-- ================================================================= -->
+        <section v-if="currentStep === 2" class="space-y-6">
+
+          <!-- Banner Focal Oscuro BUAP con Ecuación en Vivo del Lote -->
+          <div class="rail-pattern rounded-2xl p-6 text-white shadow-md flex flex-col md:flex-row md:items-center justify-between gap-6">
+            <div class="space-y-1">
+              <span class="text-[11px] font-mono uppercase tracking-[0.14em] text-buap-celeste font-semibold">
+                Armado automático sin repeticiones
+              </span>
+              <h3 class="text-xl font-extrabold">
+                Se van a armar {{ config.num_versions }} {{ config.num_versions === 1 ? 'examen' : 'exámenes distintos' }} con {{ totalSelectedQuestions }} preguntas cada uno
+              </h3>
+              <p class="text-xs text-sky-200/85">
+                Cada versión toma preguntas al azar respetando la cantidad que elijas en cada tema y calcula su propia clave de respuestas.
+              </p>
+            </div>
+
+            <div class="flex items-center gap-3 shrink-0 bg-black/20 px-4 py-3 rounded-xl border border-white/10 font-mono">
+              <div class="text-center">
+                <div class="text-2xl font-extrabold text-white tabular-nums">{{ totalSelectedQuestions }}</div>
+                <div class="text-[10px] text-sky-200">preg./hoja</div>
+              </div>
+              <span class="text-buap-celeste text-lg font-bold">×</span>
+              <div class="text-center">
+                <div class="text-2xl font-extrabold text-buap-celeste tabular-nums">{{ config.num_versions }}</div>
+                <div class="text-[10px] text-sky-200">versiones</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- Primero: Cuántas preguntas sacar de cada tema (7 cols) -->
+            <div class="lg:col-span-7 studio-card rounded-2xl p-6 flex flex-col justify-between">
+              <div>
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-5">
+                  <div>
+                    <h3 class="text-base font-bold text-slate-900">
+                      ¿Cuántas preguntas quieres sacar de cada tema?
+                    </h3>
+                    <p class="text-xs text-slate-500 mt-0.5">
+                      Mueve la barra en cada tema para decidir cuántas preguntas incluirá cada examen.
+                    </p>
+                  </div>
+                  <div class="flex gap-2">
+                    <button
+                      @click="selectAllQuestionsPerTopic"
+                      class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-buap-navy hover:text-white text-slate-700 text-xs font-semibold transition"
+                    >
+                      Incluir todas
+                    </button>
+                    <button
+                      @click="selectHalfQuestionsPerTopic"
+                      class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-buap-navy hover:text-white text-slate-700 text-xs font-semibold transition"
+                    >
+                      La mitad de cada tema
+                    </button>
+                  </div>
+                </div>
+
+                <div class="space-y-3.5">
+                  <div
+                    v-for="(maxCount, topicName) in topicsMap"
+                    :key="topicName"
+                    class="p-4 rounded-xl border border-slate-200 bg-slate-50/50"
+                  >
+                    <div class="flex items-center justify-between mb-2">
+                      <span class="font-bold text-sm text-slate-900">{{ topicName }}</span>
+                      <span class="text-xs font-mono font-bold px-2.5 py-0.5 rounded-md bg-buap-light text-buap-navy tabular-nums">
+                        Sacar {{ config.questions_per_topic[topicName] ?? maxCount }} de {{ maxCount }}
+                      </span>
+                    </div>
+                    <div class="flex items-center gap-4">
+                      <input
+                        v-model.number="config.questions_per_topic[topicName]"
+                        type="range"
+                        min="0"
+                        :max="maxCount"
+                        class="flex-1"
+                      />
+                      <input
+                        v-model.number="config.questions_per_topic[topicName]"
+                        type="number"
+                        min="0"
+                        :max="maxCount"
+                        class="w-16 px-2 py-1 rounded-lg border border-slate-200 bg-white text-center text-xs font-mono font-bold tabular-nums"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Segundo: Cantidad de Versiones y Opciones Anti-Copia (5 cols) -->
+            <div class="lg:col-span-5 studio-card rounded-2xl p-6 space-y-6">
+              <div>
+                <h3 class="text-base font-bold text-slate-900">
+                  ¿Cuántas versiones diferentes necesitas?
+                </h3>
+                <p class="text-xs text-slate-500 mt-1">
+                  Puedes crear desde 1 examen único hasta 100 exámenes distintos (Caso #001, Caso #002...).
+                </p>
+
+                <div class="mt-4 flex items-center gap-3">
+                  <input
+                    v-model.number="config.num_versions"
+                    type="range"
+                    min="1"
+                    max="100"
+                    class="flex-1"
+                  />
+                  <input
+                    v-model.number="config.num_versions"
+                    type="number"
+                    min="1"
+                    max="100"
+                    class="w-20 px-2.5 py-1.5 rounded-xl border border-slate-200 text-center font-mono font-extrabold text-buap-navy text-base tabular-nums"
+                  />
+                </div>
+
+                <div class="flex flex-wrap gap-1.5 mt-3">
+                  <button
+                    v-for="preset in [1, 2, 4, 10, 25, 50]"
+                    :key="preset"
+                    @click="config.num_versions = preset"
+                    class="px-3 py-1 rounded-lg text-xs font-semibold border transition tabular-nums"
+                    :class="config.num_versions === preset
+                      ? 'bg-buap-navy text-white border-buap-navy'
+                      : 'bg-white text-slate-600 border-slate-200 hover:border-buap-celeste'"
+                  >
+                    {{ preset }} {{ preset === 1 ? 'examen' : 'versiones' }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="border-t border-slate-100 pt-5 space-y-3">
+                <h4 class="text-sm font-bold text-slate-900">
+                  Opciones para evitar copia entre alumnos
+                </h4>
+
+                <label class="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 hover:border-buap-celeste cursor-pointer transition bg-slate-50/40">
+                  <input
+                    v-model="config.shuffle_questions"
+                    type="checkbox"
+                    class="mt-0.5 h-4 w-4 rounded border-slate-300 text-buap-navy"
+                  />
+                  <div class="text-xs">
+                    <div class="font-bold text-slate-900">Cambiar el orden de las preguntas</div>
+                    <div class="text-slate-500 mt-0.5">
+                      La pregunta 1 del Examen A estará en otro número dentro del Examen B.
+                    </div>
+                  </div>
+                </label>
+
+                <label class="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 hover:border-buap-celeste cursor-pointer transition bg-slate-50/40">
+                  <input
+                    v-model="config.shuffle_options"
+                    type="checkbox"
+                    class="mt-0.5 h-4 w-4 rounded border-slate-300 text-buap-navy"
+                  />
+                  <div class="text-xs">
+                    <div class="font-bold text-slate-900">Revolver los incisos a), b), c), d)</div>
+                    <div class="text-slate-500 mt-0.5">
+                      Mezcla las opciones en cada versión y actualiza sola tu hoja de respuestas.
+                    </div>
+                  </div>
+                </label>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================= -->
+        <!-- ETAPA 03: DISEÑO Y DESCARGA (ESCENARIO DIVIDIDO CON HOJA EN VIVO) -->
+        <!-- ================================================================= -->
+        <section v-if="currentStep === 3" class="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+
+          <!-- Columna Izquierda (5 cols): Estilo Visual, Encabezado y Formatos -->
+          <div class="lg:col-span-5 space-y-6">
+            <!-- Selector de Plantilla -->
+            <div class="studio-card rounded-2xl p-5 space-y-3.5">
+              <h3 class="text-sm font-bold text-slate-900">1. Elige el diseño de la hoja</h3>
+
+              <div class="space-y-2.5">
+                <div
+                  @click="config.template_mode = 'buap'"
+                  class="p-3.5 rounded-xl border cursor-pointer transition flex items-center justify-between gap-3"
+                  :class="config.template_mode === 'buap'
+                    ? 'border-buap-navy bg-buap-light/40 ring-1 ring-buap-navy'
+                    : 'border-slate-200 hover:border-slate-300 bg-white'"
+                >
+                  <div class="flex items-center gap-3">
+                    <img v-if="buapLogoRawUri || buapLogoUri" :src="buapLogoRawUri || buapLogoUri" class="w-9 h-9 object-contain shrink-0" />
+                    <div>
+                      <div class="text-xs font-bold text-slate-900">Plantilla Oficial BUAP</div>
+                      <div class="text-[11px] text-slate-500">Con escudo oficial, franja azul marino y celeste</div>
+                    </div>
+                  </div>
+                  <span class="w-4 h-4 rounded-full border flex items-center justify-center shrink-0" :class="config.template_mode === 'buap' ? 'bg-buap-navy border-buap-navy text-white' : 'border-slate-300'">
+                    <svg v-if="config.template_mode === 'buap'" class="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
+                  </span>
+                </div>
+
+                <div
+                  @click="config.template_mode = 'custom'"
+                  class="p-3.5 rounded-xl border cursor-pointer transition flex items-center justify-between gap-3"
+                  :class="config.template_mode === 'custom'
+                    ? 'border-buap-navy bg-buap-light/40 ring-1 ring-buap-navy'
+                    : 'border-slate-200 hover:border-slate-300 bg-white'"
+                >
+                  <div>
+                    <div class="text-xs font-bold text-slate-900">Con tu propio logotipo</div>
+                    <div class="text-[11px] text-slate-500">Sube el escudo de tu escuela, facultad o academia</div>
+                  </div>
+                  <span class="w-4 h-4 rounded-full border flex items-center justify-center shrink-0" :class="config.template_mode === 'custom' ? 'bg-buap-navy border-buap-navy text-white' : 'border-slate-300'">
+                    <svg v-if="config.template_mode === 'custom'" class="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
+                  </span>
+                </div>
+
+                <div
+                  @click="config.template_mode = 'none'"
+                  class="p-3.5 rounded-xl border cursor-pointer transition flex items-center justify-between gap-3"
+                  :class="config.template_mode === 'none'
+                    ? 'border-buap-navy bg-buap-light/40 ring-1 ring-buap-navy'
+                    : 'border-slate-200 hover:border-slate-300 bg-white'"
+                >
+                  <div>
+                    <div class="text-xs font-bold text-slate-900">Ahorro de tinta y papel</div>
+                    <div class="text-[11px] text-slate-500">Blanco y negro sin fondos oscuros ni logotipos</div>
+                  </div>
+                  <span class="w-4 h-4 rounded-full border flex items-center justify-center shrink-0" :class="config.template_mode === 'none' ? 'bg-buap-navy border-buap-navy text-white' : 'border-slate-300'">
+                    <svg v-if="config.template_mode === 'none'" class="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Datos del Encabezado -->
+            <div class="studio-card rounded-2xl p-5 space-y-3.5">
+              <h3 class="text-sm font-bold text-slate-900">2. Datos que irán arriba en el examen</h3>
+
+              <div v-if="config.template_mode === 'custom'" class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                <label class="block text-xs font-semibold text-slate-700">Sube tu logotipo (PNG o JPG):</label>
+                <div class="flex items-center gap-2">
+                  <input type="file" accept="image/png,image/jpeg,image/webp" @change="handleLogoUpload" class="text-xs" />
+                  <button v-if="config.header_data.logo_base64" @click="config.header_data.logo_base64 = null" class="text-xs text-rose-600 font-semibold">Quitar</button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div v-if="config.template_mode === 'custom'" class="sm:col-span-2">
+                  <label class="block text-[11px] font-medium text-slate-500 mb-1">Nombre de la institución</label>
+                  <input v-model="config.header_data.institution" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-buap-celeste" />
+                </div>
+
+                <div v-if="config.template_mode !== 'none'" class="sm:col-span-2">
+                  <label class="block text-[11px] font-medium text-slate-500 mb-1">Facultad o Unidad Académica</label>
+                  <input v-model="config.header_data.faculty" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-buap-celeste" />
+                </div>
+
+                <div>
+                  <label class="block text-[11px] font-medium text-slate-500 mb-1">Nombre de la materia</label>
+                  <input v-model="config.header_data.subject" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-buap-celeste" />
+                </div>
+
+                <div>
+                  <label class="block text-[11px] font-medium text-slate-500 mb-1">Título del examen</label>
+                  <input v-model="config.header_data.exam_title" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-buap-celeste" />
+                </div>
+
+                <div v-if="config.template_mode !== 'none'">
+                  <label class="block text-[11px] font-medium text-slate-500 mb-1">Nombre del profesor(a)</label>
+                  <input v-model="config.header_data.professor" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-buap-celeste" />
+                </div>
+
+                <div>
+                  <label class="block text-[11px] font-medium text-slate-500 mb-1">Fecha o periodo</label>
+                  <input v-model="config.header_data.period" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-buap-celeste" />
+                </div>
+
+                <div v-if="config.template_mode !== 'none'" class="sm:col-span-2">
+                  <label class="block text-[11px] font-medium text-slate-500 mb-1">Valor o puntaje total</label>
+                  <input v-model="config.header_data.total_score" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-buap-celeste" />
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-[11px] font-medium text-slate-500 mb-1">Instrucciones para el alumno</label>
+                <textarea v-model="config.header_data.instructions" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-buap-celeste"></textarea>
+              </div>
+            </div>
+
+            <!-- Formatos y Descarga -->
+            <div class="studio-card rounded-2xl p-5 space-y-4">
+              <h3 class="text-sm font-bold text-slate-900">3. ¿En qué formato quieres descargarlos?</h3>
+
+              <div class="grid grid-cols-2 gap-2.5">
+                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 cursor-pointer hover:border-buap-celeste transition">
+                  <input type="checkbox" value="pdf" v-model="config.export_formats" class="h-4 w-4 text-buap-navy rounded" />
+                  <div class="text-xs">
+                    <div class="font-bold text-slate-900">PDF (.pdf)</div>
+                    <div class="text-[11px] text-slate-500">Listo para imprimir</div>
+                  </div>
+                </label>
+
+                <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 cursor-pointer hover:border-buap-celeste transition">
+                  <input type="checkbox" value="docx" v-model="config.export_formats" class="h-4 w-4 text-buap-navy rounded" />
+                  <div class="text-xs">
+                    <div class="font-bold text-slate-900">Word (.docx)</div>
+                    <div class="text-[11px] text-slate-500">Editable en Office</div>
+                  </div>
+                </label>
+              </div>
+
+              <label class="flex items-start gap-2.5 p-3.5 rounded-xl border border-buap-celeste/40 bg-buap-light/30 cursor-pointer">
+                <input type="checkbox" v-model="config.include_master_key" class="mt-0.5 h-4 w-4 text-buap-navy rounded" />
+                <div class="text-xs">
+                  <div class="font-bold text-buap-navy">Incluir hoja de respuestas para el profesor</div>
+                  <div class="text-slate-600 mt-0.5">
+                    Agrega el documento <code>00_Clave_Maestra_Respuestas.pdf</code> con las respuestas exactas de cada versión.
+                  </div>
+                </div>
+              </label>
+
+              <button
+                @click="generateAndDownloadExams"
+                :disabled="isGenerating || config.export_formats.length === 0 || totalSelectedQuestions === 0"
+                class="btn-cta-celeste w-full py-3.5 px-5 rounded-xl font-extrabold text-sm flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                <svg v-if="!isGenerating" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="7 10 12 15 17 10"/>
+                  <line x1="12" y1="15" x2="12" y2="3"/>
+                </svg>
+                <span v-if="isGenerating">Armando tus exámenes, espera un momento...</span>
+                <span v-else>
+                  {{ isDirectSingleDownload ? 'Descargar examen ahora' : 'Descargar paquete de exámenes (.ZIP)' }}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Columna Derecha (7 cols): Hoja Tamaño Carta en Vivo con el Escudo Oficial BUAP -->
+          <div class="lg:col-span-7 lg:sticky lg:top-20 space-y-3">
+            <div class="flex items-center justify-between px-1">
+              <span class="text-xs font-bold text-slate-600">
+                Vista previa en vivo de la hoja impresa
+              </span>
+              <span class="text-[11px] font-mono text-slate-500">
+                {{ isDirectSingleDownload ? 'Se descargará archivo directo' : 'Se descargará Paquete_Examenes_BUAP.zip' }}
+              </span>
+            </div>
+
+            <!-- Simulación Fiel de Hoja Impresa -->
+            <div class="paper-sheet rounded-2xl p-6 sm:p-8 space-y-5">
+              <!-- Encabezado Modo 1: Oficial BUAP -->
+              <div v-if="config.template_mode === 'buap'" class="border-2 border-buap-navy rounded-lg overflow-hidden">
+                <div class="bg-buap-navy text-white p-3.5 flex items-center justify-between gap-4">
+                  <div class="flex items-center gap-3.5">
+                    <div class="w-14 h-14 rounded-full bg-white p-1 flex items-center justify-center shrink-0">
+                      <img v-if="buapLogoRawUri || buapLogoUri" :src="buapLogoRawUri || buapLogoUri" class="w-full h-full object-contain" alt="Escudo BUAP" />
+                    </div>
+                    <div>
+                      <div class="font-extrabold text-xs sm:text-sm tracking-wide">BENEMÉRITA UNIVERSIDAD AUTÓNOMA DE PUEBLA</div>
+                      <div class="text-xs text-sky-200">{{ config.header_data.faculty }}</div>
+                      <div class="font-bold text-xs sm:text-sm mt-0.5 text-white">{{ config.header_data.subject }} — {{ config.header_data.exam_title }}</div>
+                    </div>
+                  </div>
+                  <div class="bg-buap-celeste text-white px-3 py-1.5 rounded-md text-center font-mono shrink-0">
+                    <div class="font-bold text-xs">Caso #001</div>
+                    <div class="text-[10px]">Tipo A</div>
+                  </div>
+                </div>
+                <div class="h-1.5 bg-buap-celeste"></div>
+                <div class="bg-slate-50 px-3.5 py-2 grid grid-cols-3 gap-2 border-b border-slate-200 text-xs">
+                  <div class="truncate"><strong>Docente:</strong> {{ config.header_data.professor }}</div>
+                  <div class="truncate"><strong>Periodo:</strong> {{ config.header_data.period }}</div>
+                  <div class="truncate"><strong>Valor:</strong> {{ config.header_data.total_score }}</div>
+                </div>
+                <div class="p-3 text-xs bg-white text-slate-700">
+                  <strong>Nombre del Alumno(a):</strong> _______________________________________ &nbsp;<strong>Matrícula:</strong> ______________
+                </div>
+              </div>
+
+              <!-- Encabezado Modo 2: Personalizada -->
+              <div v-else-if="config.template_mode === 'custom'" class="border-2 border-slate-700 rounded-lg p-4 space-y-2.5">
+                <div class="flex items-center justify-between gap-3">
+                  <div class="flex items-center gap-3">
+                    <img v-if="config.header_data.logo_base64" :src="config.header_data.logo_base64" class="h-12 w-auto object-contain" />
+                    <div>
+                      <div class="font-bold text-sm text-slate-900">{{ config.header_data.institution }}</div>
+                      <div class="text-xs text-slate-600">{{ config.header_data.faculty }}</div>
+                      <div class="font-bold text-xs mt-0.5">{{ config.header_data.subject }} ({{ config.header_data.exam_title }})</div>
+                    </div>
+                  </div>
+                  <div class="text-right font-mono text-xs">
+                    <div class="font-bold">Caso #001 / Tipo A</div>
+                    <div class="text-slate-500">{{ config.header_data.period }}</div>
+                  </div>
+                </div>
+                <div class="border-t border-slate-200 pt-2 text-xs text-slate-700">
+                  <strong>Docente:</strong> {{ config.header_data.professor }} &nbsp;|&nbsp; <strong>Valor:</strong> {{ config.header_data.total_score }}
+                </div>
+              </div>
+
+              <!-- Encabezado Modo 3: Ahorro de tinta -->
+              <div v-else class="border-b-2 border-slate-900 pb-3 space-y-1.5">
+                <div class="flex justify-between font-bold text-sm">
+                  <span>{{ config.header_data.subject }} — {{ config.header_data.exam_title }} ({{ config.header_data.period }})</span>
+                  <span class="font-mono text-xs">Caso #001 / Tipo A</span>
+                </div>
+                <div class="text-xs text-slate-700">Nombre: __________________________________________ Matrícula: _________________</div>
+              </div>
+
+              <!-- Instrucciones en la Hoja -->
+              <div v-if="config.header_data.instructions" class="bg-slate-50 border-l-4 border-buap-celeste px-3.5 py-2 text-xs text-slate-700">
+                <strong>Instrucciones:</strong> {{ config.header_data.instructions }}
+              </div>
+
+              <!-- Muestra en Vivo de las Primeras 3 Preguntas del Examen -->
+              <div class="space-y-4 pt-1">
+                <div
+                  v-for="(q, previewIdx) in questions.slice(0, 3)"
+                  :key="q.id"
+                  class="text-xs space-y-1.5"
+                >
+                  <div class="font-bold text-slate-900">
+                    {{ previewIdx + 1 }}. {{ q.stem }}
+                    <span class="text-[11px] font-normal text-slate-400 ml-1">[{{ q.topic }}]</span>
+                  </div>
+
+                  <div v-if="q.type === 'multiple_choice'" class="pl-4 space-y-1 text-slate-700">
+                    <div v-for="(opt, oIdx) in q.options" :key="oIdx">
+                      <strong>{{ optionLetters[oIdx].toLowerCase() }})</strong> {{ opt }}
+                    </div>
+                  </div>
+
+                  <div v-else-if="q.type === 'true_false'" class="pl-4 text-slate-700">
+                    ( &nbsp;&nbsp;&nbsp; ) <strong>Verdadero</strong> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ( &nbsp;&nbsp;&nbsp; ) <strong>Falso</strong>
+                  </div>
+
+                  <div v-else class="pl-4 space-y-2 pt-1">
+                    <div v-for="n in Math.min(q.open_lines || 3, 3)" :key="n" class="border-b border-dotted border-slate-400 h-3"></div>
+                  </div>
+                </div>
+
+                <div v-if="questions.length > 3" class="text-center pt-2 border-t border-dashed border-slate-200 text-[11px] text-slate-400 font-mono">
+                  + {{ Math.max(0, totalSelectedQuestions - 3) }} preguntas adicionales en el documento final...
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const { createApp, ref, reactive, computed, watch, onMounted } = Vue;
+
+    const STORAGE_KEY = 'buap_exam_generator_state_v1';
+
+    createApp({
+      setup() {
+        const currentStep = ref(1);
+        const isDragging = ref(false);
+        const isLoading = ref(false);
+        const isGenerating = ref(false);
+        const buapLogoUri = ref('');
+        const buapLogoRawUri = ref('');
+        const lastUploadedFilename = ref('');
+        const searchQuery = ref('');
+        const filterTopic = ref('ALL');
+        const filterType = ref('ALL');
+        const optionLetters = ['A', 'B', 'C', 'D', 'E'];
+
+        const notification = reactive({
+          type: 'info',
+          message: ''
+        });
+
+        const questions = ref([]);
+
+        const defaultConfig = () => ({
+          num_versions: 4,
+          shuffle_questions: true,
+          shuffle_options: true,
+          questions_per_topic: {},
+          template_mode: 'buap',
+          export_formats: ['pdf', 'docx'],
+          include_master_key: true,
+          header_data: {
+            institution: 'Benemérita Universidad Autónoma de Puebla',
+            faculty: 'Facultad de Ciencias de la Computación',
+            department: 'Licenciatura en Ciencias de la Computación',
+            subject: 'Sistemas Operativos I',
+            exam_title: 'Primer Examen Parcial',
+            professor: 'Dr. Docente Titular',
+            period: 'Otoño 2026',
+            total_score: '100 puntos',
+            instructions: 'Lea con calma cada pregunta antes de responder. En preguntas de opción múltiple, subraye o encierre únicamente la respuesta correcta.',
+            logo_base64: null
+          }
+        });
+
+        const config = reactive(defaultConfig());
+
+        const stepMainTitle = computed(() => {
+          if (currentStep.value === 1) return 'Revisa, sube o edita tus preguntas';
+          if (currentStep.value === 2) return 'Elige cuántas versiones y preguntas entran';
+          return 'Personaliza el encabezado y descarga tus exámenes';
+        });
+
+        const stepSubtitle = computed(() => {
+          if (currentStep.value === 1) return 'Banco de preguntas en tu navegador';
+          if (currentStep.value === 2) return 'Selección por tema y mezcla anti-copia';
+          return 'Vista previa en vivo y exportación a PDF / Word';
+        });
+
+        const showNotify = (type, message) => {
+          notification.type = type;
+          notification.message = message;
+        };
+
+        const topicsMap = computed(() => {
+          const map = {};
+          for (const q of questions.value) {
+            const t = (q.topic || 'Tema General').trim() || 'Tema General';
+            map[t] = (map[t] || 0) + 1;
+          }
+          return map;
+        });
+
+        const typeCounts = computed(() => {
+          const counts = { multiple_choice: 0, true_false: 0, open_question: 0 };
+          for (const q of questions.value) {
+            counts[q.type] = (counts[q.type] || 0) + 1;
+          }
+          return counts;
+        });
+
+        const syncTopicQuotas = () => {
+          const map = topicsMap.value;
+          for (const [tName, count] of Object.entries(map)) {
+            if (config.questions_per_topic[tName] === undefined || config.questions_per_topic[tName] > count) {
+              config.questions_per_topic[tName] = count;
+            }
+          }
+          for (const existingKey of Object.keys(config.questions_per_topic)) {
+            if (!(existingKey in map)) {
+              delete config.questions_per_topic[existingKey];
+            }
+          }
+        };
+
+        const totalSelectedQuestions = computed(() => {
+          let sum = 0;
+          for (const [tName, maxCount] of Object.entries(topicsMap.value)) {
+            const val = config.questions_per_topic[tName];
+            sum += (val !== undefined ? Math.min(val, maxCount) : maxCount);
+          }
+          return sum;
+        });
+
+        const filteredQuestions = computed(() => {
+          const qStr = searchQuery.value.trim().toLowerCase();
+          return questions.value.filter(q => {
+            if (filterTopic.value !== 'ALL' && q.topic !== filterTopic.value) return false;
+            if (filterType.value !== 'ALL' && q.type !== filterType.value) return false;
+            if (qStr) {
+              const inStem = (q.stem || '').toLowerCase().includes(qStr);
+              const inOpts = (q.options || []).some(o => o.toLowerCase().includes(qStr));
+              return inStem || inOpts;
+            }
+            return true;
+          });
+        });
+
+        const getOriginalIndex = (id) => questions.value.findIndex(q => q.id === id);
+
+        const templateModeLabel = computed(() => {
+          if (config.template_mode === 'buap') return 'Oficial BUAP';
+          if (config.template_mode === 'custom') return 'Logo propio';
+          return 'Ahorro de tinta';
+        });
+
+        const isDirectSingleDownload = computed(() => {
+          return (
+            config.num_versions === 1 &&
+            config.export_formats.length === 1 &&
+            !config.include_master_key
+          );
+        });
+
+        const storageSizeKb = ref('0.0');
+
+        const saveToLocalStorage = () => {
+          try {
+            const payload = JSON.stringify({
+              questions: questions.value,
+              config: config,
+              lastUploadedFilename: lastUploadedFilename.value
+            });
+            localStorage.setItem(STORAGE_KEY, payload);
+            storageSizeKb.value = (new Blob([payload]).size / 1024).toFixed(1);
+          } catch (e) {
+            console.warn('No se pudo respaldar en localStorage:', e);
+          }
+        };
+
+        const loadFromLocalStorage = () => {
+          try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) return false;
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed.questions) && parsed.questions.length > 0) {
+              questions.value = parsed.questions;
+            }
+            if (parsed.config) {
+              Object.assign(config, parsed.config);
+              if (parsed.config.header_data) {
+                Object.assign(config.header_data, parsed.config.header_data);
+              }
+            }
+            if (parsed.lastUploadedFilename) {
+              lastUploadedFilename.value = parsed.lastUploadedFilename;
+            }
+            syncTopicQuotas();
+            storageSizeKb.value = (new Blob([raw]).size / 1024).toFixed(1);
+            return questions.value.length > 0;
+          } catch (e) {
+            return false;
+          }
+        };
+
+        watch(
+          [questions, config],
+          () => {
+            syncTopicQuotas();
+            saveToLocalStorage();
+          },
+          { deep: true }
+        );
+
+        onMounted(async () => {
+          try {
+            const res = await fetch('/api/health');
+            if (res.ok) {
+              const data = await res.json();
+              if (data.buap_logo_uri) buapLogoUri.value = data.buap_logo_uri;
+              if (data.buap_logo_raw_uri) buapLogoRawUri.value = data.buap_logo_raw_uri;
+            }
+          } catch (e) {
+            console.warn('Error consultando /api/health:', e);
+          }
+
+          const restored = loadFromLocalStorage();
+          if (!restored) {
+            await loadDemoBank(true);
+          }
+        });
+
+        const loadDemoBank = async (silent = false) => {
+          isLoading.value = true;
+          try {
+            const res = await fetch('/api/sample-bank');
+            if (!res.ok) throw new Error('No se pudo cargar el banco de ejemplo');
+            const data = await res.json();
+            questions.value = data.questions;
+            lastUploadedFilename.value = data.filename;
+            syncTopicQuotas();
+            saveToLocalStorage();
+            if (!silent) {
+              showNotify('success', `Listo: cargamos las ${data.total_questions} preguntas de ejemplo de la BUAP.`);
+            }
+          } catch (err) {
+            showNotify('error', err.message || 'Error al cargar preguntas de ejemplo.');
+          } finally {
+            isLoading.value = false;
+          }
+        };
+
+        const uploadAndParseFile = async (file) => {
+          if (!file) return;
+          isLoading.value = true;
+          const formData = new FormData();
+          formData.append('file', file);
+
+          try {
+            const res = await fetch('/api/parse-file', {
+              method: 'POST',
+              body: formData
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              throw new Error(data.detail || 'No pudimos leer ese archivo.');
+            }
+            questions.value = data.questions;
+            lastUploadedFilename.value = data.filename;
+            config.questions_per_topic = {};
+            syncTopicQuotas();
+            saveToLocalStorage();
+            showNotify(
+              'success',
+              `Listo: leímos ${data.total_questions} preguntas de "${data.filename}" organizadas en ${Object.keys(data.topics).length} tema(s).`
+            );
+          } catch (err) {
+            showNotify('error', err.message);
+          } finally {
+            isLoading.value = false;
+          }
+        };
+
+        const handleFileSelect = (evt) => {
+          const file = evt.target.files?.[0];
+          if (file) uploadAndParseFile(file);
+          evt.target.value = '';
+        };
+
+        const handleFileDrop = (evt) => {
+          isDragging.value = false;
+          const file = evt.dataTransfer?.files?.[0];
+          if (file) uploadAndParseFile(file);
+        };
+
+        const addNewQuestion = () => {
+          const newId = 'q-manual-' + Date.now();
+          questions.value.unshift({
+            id: newId,
+            topic: filterTopic.value !== 'ALL' ? filterTopic.value : 'Tema General',
+            type: 'multiple_choice',
+            stem: 'Escribe aquí tu nueva pregunta...',
+            options: ['Inciso A', 'Inciso B', 'Inciso C', 'Inciso D'],
+            correct_answer: 'A',
+            open_lines: 4,
+            points: 1.0
+          });
+          syncTopicQuotas();
+        };
+
+        const removeQuestion = (id) => {
+          questions.value = questions.value.filter(q => q.id !== id);
+          syncTopicQuotas();
+        };
+
+        const onTopicEdited = () => {
+          syncTopicQuotas();
+        };
+
+        const onQuestionTypeChanged = (q) => {
+          if (q.type === 'multiple_choice') {
+            if (!q.options || q.options.length < 2) {
+              q.options = ['Inciso A', 'Inciso B', 'Inciso C', 'Inciso D'];
+            }
+            q.correct_answer = 'A';
+          } else if (q.type === 'true_false') {
+            q.options = ['Verdadero', 'Falso'];
+            q.correct_answer = 'Verdadero';
+          } else {
+            q.options = [];
+            q.correct_answer = 'Puntos clave que debe mencionar el alumno en su respuesta.';
+            q.open_lines = q.open_lines || 4;
+          }
+        };
+
+        const addOption = (q) => {
+          if (q.options.length < 5) {
+            q.options.push(`Inciso ${optionLetters[q.options.length]}`);
+          }
+        };
+
+        const removeLastOption = (q) => {
+          if (q.options.length > 2) {
+            q.options.pop();
+            const validLetters = optionLetters.slice(0, q.options.length);
+            if (!validLetters.includes(q.correct_answer)) {
+              q.correct_answer = 'A';
+            }
+          }
+        };
+
+        const selectAllQuestionsPerTopic = () => {
+          for (const [tName, maxCount] of Object.entries(topicsMap.value)) {
+            config.questions_per_topic[tName] = maxCount;
+          }
+        };
+
+        const selectHalfQuestionsPerTopic = () => {
+          for (const [tName, maxCount] of Object.entries(topicsMap.value)) {
+            config.questions_per_topic[tName] = Math.max(1, Math.ceil(maxCount / 2));
+          }
+        };
+
+        const handleLogoUpload = (evt) => {
+          const file = evt.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = (e) => {
+            config.header_data.logo_base64 = e.target.result;
+          };
+          reader.readAsDataURL(file);
+        };
+
+        const goToStep = (step) => {
+          if (step > 1 && questions.value.length === 0) {
+            showNotify('error', 'Primero agrega o sube al menos una pregunta en el Paso 01.');
+            return;
+          }
+          currentStep.value = step;
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+
+        const resetAllState = async () => {
+          localStorage.removeItem(STORAGE_KEY);
+          Object.assign(config, defaultConfig());
+          currentStep.value = 1;
+          await loadDemoBank(false);
+        };
+
+        const generateAndDownloadExams = async () => {
+          if (questions.value.length === 0) {
+            showNotify('error', 'Todavía no hay preguntas en tu lista.');
+            return;
+          }
+          if (config.export_formats.length === 0) {
+            showNotify('error', 'Marca al menos un formato (PDF o Word) para descargar.');
+            return;
+          }
+
+          isGenerating.value = true;
+          try {
+            const payload = {
+              config: JSON.parse(JSON.stringify(config)),
+              questions: JSON.parse(JSON.stringify(questions.value))
+            };
+
+            const res = await fetch('/api/generate-exams', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+
+            if (!res.ok) {
+              const errData = await res.json().catch(() => ({}));
+              throw new Error(errData.detail || 'Ocurrió un problema al armar los exámenes.');
+            }
+
+            const blob = await res.blob();
+            const filename =
+              res.headers.get('X-Export-Filename') ||
+              (isDirectSingleDownload.value
+                ? `Examen_Generado.${config.export_formats[0]}`
+                : 'Paquete_Examenes_BUAP.zip');
+
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.URL.revokeObjectURL(url);
+
+            showNotify(
+              'success',
+              `¡Listo! Ya se descargó "${filename}" en tu computadora.`
+            );
+          } catch (err) {
+            showNotify('error', err.message);
+          } finally {
+            isGenerating.value = false;
+          }
+        };
+
+        return {
+          currentStep,
+          stepMainTitle,
+          stepSubtitle,
+          isDragging,
+          isLoading,
+          isGenerating,
+          buapLogoUri,
+          buapLogoRawUri,
+          lastUploadedFilename,
+          searchQuery,
+          filterTopic,
+          filterType,
+          optionLetters,
+          notification,
+          questions,
+          config,
+          topicsMap,
+          typeCounts,
+          totalSelectedQuestions,
+          filteredQuestions,
+          getOriginalIndex,
+          templateModeLabel,
+          isDirectSingleDownload,
+          storageSizeKb,
+          loadDemoBank,
+          handleFileSelect,
+          handleFileDrop,
+          addNewQuestion,
+          removeQuestion,
+          onTopicEdited,
+          onQuestionTypeChanged,
+          addOption,
+          removeLastOption,
+          selectAllQuestionsPerTopic,
+          selectHalfQuestionsPerTopic,
+          handleLogoUpload,
+          goToStep,
+          resetAllState,
+          generateAndDownloadExams
+        };
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>

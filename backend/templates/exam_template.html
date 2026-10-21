@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>{{ header.subject }} - {{ case.case_code }}</title>
+  <style>
+    @page {
+      size: letter;
+      margin: 1.6cm 1.6cm 1.8cm 1.6cm;
+      @bottom-right {
+        content: "{{ case.case_code }} ({{ case.version_label }}) | Pág. " counter(page) " de " counter(pages);
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 8.5pt;
+        color: #475569;
+      }
+      @bottom-left {
+        content: "{{ header.subject }} - {{ header.period }}";
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 8.5pt;
+        color: #475569;
+      }
+    }
+
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: 10.5pt;
+      color: #0f172a;
+      line-height: 1.42;
+      margin: 0;
+      padding: 0;
+    }
+
+    /* Plantilla 1: Oficial BUAP */
+    .header-buap {
+      border: 2px solid #003B5C;
+      border-radius: 6px;
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+    .buap-top-bar {
+      background-color: #003B5C;
+      color: #ffffff;
+      padding: 8px 14px;
+      display: table;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .buap-celeste-strip {
+      height: 5px;
+      background-color: #009CDE;
+      width: 100%;
+    }
+    .header-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .header-table td {
+      vertical-align: middle;
+    }
+    .folio-badge {
+      background-color: #009CDE;
+      color: #ffffff;
+      padding: 6px 10px;
+      border-radius: 4px;
+      text-align: center;
+      font-weight: bold;
+      font-size: 9.5pt;
+    }
+    .meta-grid {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 9.5pt;
+      background-color: #f8fafc;
+    }
+    .meta-grid td {
+      padding: 5px 10px;
+      border: 1px solid #cbd5e1;
+    }
+    .student-box {
+      border: 1px solid #003B5C;
+      border-radius: 4px;
+      padding: 7px 10px;
+      margin-bottom: 10px;
+      font-size: 9.5pt;
+      background-color: #ffffff;
+    }
+    .instructions-box {
+      background-color: #f1f5f9;
+      border-left: 4px solid #009CDE;
+      padding: 6px 10px;
+      font-size: 9pt;
+      margin-bottom: 14px;
+      color: #1e293b;
+    }
+
+    /* Plantilla 2: Personalizada */
+    .header-custom {
+      border: 1.5px solid #334155;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      border-radius: 4px;
+    }
+
+    /* Plantilla 3: Minimalista */
+    .header-minimal {
+      border-bottom: 1.5px solid #000000;
+      padding-bottom: 6px;
+      margin-bottom: 12px;
+    }
+
+    /* Reactivos */
+    .question-block {
+      margin-bottom: 13px;
+      page-break-inside: avoid;
+    }
+    .question-stem {
+      font-weight: bold;
+      margin-bottom: 5px;
+      color: #0f172a;
+    }
+    .question-topic-tag {
+      font-size: 8pt;
+      font-weight: normal;
+      color: #475569;
+      margin-left: 4px;
+    }
+    .options-list {
+      margin: 3px 0 0 18px;
+      padding: 0;
+      list-style: none;
+    }
+    .options-list li {
+      margin-bottom: 3px;
+    }
+    .option-letter {
+      font-weight: bold;
+      display: inline-block;
+      width: 22px;
+    }
+    .tf-row {
+      margin: 4px 0 0 18px;
+      font-size: 10pt;
+    }
+    .open-line {
+      border-bottom: 1px dotted #64748b;
+      height: 20px;
+      margin-left: 18px;
+      margin-right: 10px;
+    }
+  </style>
+</head>
+<body>
+  {% if config.template_mode == "buap" %}
+  <div class="header-buap">
+    <div class="buap-top-bar">
+      <table class="header-table">
+        <tr>
+          <td style="width: 65px;">
+            <img src="{{ buap_logo_uri }}" alt="Escudo BUAP" style="height: 54px; width: auto;" />
+          </td>
+          <td style="padding-left: 10px;">
+            <div style="font-size: 12pt; font-weight: bold; letter-spacing: 0.5px;">BENEMÉRITA UNIVERSIDAD AUTÓNOMA DE PUEBLA</div>
+            <div style="font-size: 9.5pt; color: #e0f2fe;">{{ header.faculty }}</div>
+            <div style="font-size: 10.5pt; font-weight: bold; margin-top: 2px;">{{ header.subject }} — {{ header.exam_title }}</div>
+          </td>
+          <td style="width: 130px; text-align: right;">
+            <div class="folio-badge">
+              {{ case.case_code }}<br/>
+              <span style="font-size: 8.5pt; font-weight: normal;">{{ case.version_label }}</span>
+            </div>
+          </td>
+        </tr>
+      </table>
+    </div>
+    <div class="buap-celeste-strip"></div>
+    <table class="meta-grid">
+      <tr>
+        <td><strong>Docente:</strong> {{ header.professor }}</td>
+        <td><strong>Periodo / Fecha:</strong> {{ header.period }}</td>
+        <td><strong>Valor Total:</strong> {{ header.total_score }}</td>
+      </tr>
+    </table>
+  </div>
+  <div class="student-box">
+    <strong>Nombre del Alumno(a):</strong> ______________________________________________________
+    &nbsp;&nbsp;<strong>Matrícula:</strong> ______________________
+    &nbsp;&nbsp;<strong>Calif.:</strong> ________
+  </div>
+  {% if header.instructions %}
+  <div class="instructions-box">
+    <strong>Instrucciones Generales:</strong> {{ header.instructions }}
+  </div>
+  {% endif %}
+
+  {% elif config.template_mode == "custom" %}
+  <div class="header-custom">
+    <table class="header-table">
+      <tr>
+        {% if header.logo_base64 %}
+        <td style="width: 70px;">
+          <img src="{{ header.logo_base64 }}" alt="Logo" style="max-height: 56px; max-width: 65px;" />
+        </td>
+        {% endif %}
+        <td>
+          <div style="font-size: 12pt; font-weight: bold;">{{ header.institution }}</div>
+          <div style="font-size: 9.5pt; color: #334155;">{{ header.department or header.faculty }}</div>
+          <div style="font-size: 10.5pt; font-weight: bold; margin-top: 2px;">{{ header.subject }} ({{ header.exam_title }})</div>
+        </td>
+        <td style="width: 135px; text-align: right; border-left: 1px solid #cbd5e1; padding-left: 8px;">
+          <div style="font-weight: bold; font-size: 10pt;">{{ case.case_code }}</div>
+          <div style="font-size: 9pt;">{{ case.version_label }}</div>
+          <div style="font-size: 8.5pt; color: #475569;">{{ header.period }}</div>
+        </td>
+      </tr>
+    </table>
+    <div style="margin-top: 8px; padding-top: 6px; border-top: 1px solid #cbd5e1; font-size: 9.5pt;">
+      <strong>Docente:</strong> {{ header.professor }} &nbsp;|&nbsp;
+      <strong>Puntaje:</strong> {{ header.total_score }}
+    </div>
+    <div style="margin-top: 6px; font-size: 9.5pt;">
+      <strong>Alumno(a):</strong> ____________________________________________________
+      &nbsp;&nbsp;<strong>ID / Matrícula:</strong> _____________________
+    </div>
+  </div>
+  {% if header.instructions %}
+  <div class="instructions-box" style="border-left-color: #334155;">
+    <strong>Instrucciones:</strong> {{ header.instructions }}
+  </div>
+  {% endif %}
+
+  {% else %}
+  <!-- Modo 3: Minimalista (Ahorro de tinta y papel) -->
+  <div class="header-minimal">
+    <table class="header-table">
+      <tr>
+        <td>
+          <strong style="font-size: 11.5pt;">{{ header.subject }} — {{ header.exam_title }}</strong>
+          <span style="font-size: 9pt;"> ({{ header.period }})</span>
+        </td>
+        <td style="text-align: right; font-weight: bold; font-size: 10pt;">
+          {{ case.case_code }} / {{ case.version_label }}
+        </td>
+      </tr>
+    </table>
+    <div style="margin-top: 5px; font-size: 9.5pt;">
+      Nombre: _________________________________________________ Matrícula: ___________________ Fecha: ____________
+    </div>
+    {% if header.instructions %}
+    <div style="margin-top: 4px; font-size: 8.5pt; font-style: italic;">
+      Instrucciones: {{ header.instructions }}
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <!-- Listado de Reactivos -->
+  {% for q in case.questions %}
+  <div class="question-block">
+    <div class="question-stem">
+      {{ q.number }}. {{ q.stem }}
+      <span class="question-topic-tag">[{{ q.topic }}]</span>
+    </div>
+
+    {% if q.type.value == "multiple_choice" %}
+    <ul class="options-list">
+      {% for opt in q.options %}
+      <li><span class="option-letter">{{ opt.letter|lower }})</span> {{ opt.text }}</li>
+      {% endfor %}
+    </ul>
+    {% elif q.type.value == "true_false" %}
+    <div class="tf-row">
+      ( &nbsp;&nbsp;&nbsp; ) <strong>Verdadero</strong> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+      ( &nbsp;&nbsp;&nbsp; ) <strong>Falso</strong>
+    </div>
+    {% else %}
+    {% for _ in range(q.open_lines) %}
+    <div class="open-line"></div>
+    {% endfor %}
+    {% endif %}
+  </div>
+  {% endfor %}
+</body>
+</html>
+
