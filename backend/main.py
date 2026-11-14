@@ -6,7 +6,7 @@ Autores: Bruno Morales Prado y Carlos Zárate Castillo - BUAP
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List, Optional
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.models.schemas import (
+    CustomTemplateConfig,
     GenerateExamsRequest,
     ParseFileResponse,
     QuestionType,
@@ -21,7 +22,9 @@ from backend.models.schemas import (
 from backend.services.buap_assets import (
     get_buap_shield_data_uri,
     get_buap_shield_raw_data_uri,
+    get_sample_bank_filename,
     get_sample_question_bank,
+    get_subject_sample_catalog,
 )
 from backend.services.export_service import build_export_payload
 from backend.services.parser_service import (
@@ -72,10 +75,20 @@ def health_check() -> Dict[str, object]:
     }
 
 
+@app.get("/api/sample-banks")
+def list_sample_banks() -> List[Dict[str, object]]:
+    """Retorna el catálogo de bancos de ejemplo disponibles por materia universitaria/escolar."""
+    return get_subject_sample_catalog()
+
+
 @app.get("/api/sample-bank", response_model=ParseFileResponse)
-def get_sample_bank() -> ParseFileResponse:
-    """Retorna el banco de preguntas de demostración BUAP (18 reactivos en 3 temas)."""
-    questions = get_sample_question_bank()
+def get_sample_bank(subject: str = "computacion") -> ParseFileResponse:
+    """Retorna el banco de preguntas de demostración para la materia seleccionada."""
+    try:
+        questions = get_sample_question_bank(subject)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     topics: Dict[str, int] = {}
     type_counts: Dict[str, int] = {
         QuestionType.MULTIPLE_CHOICE.value: 0,
@@ -87,7 +100,7 @@ def get_sample_bank() -> ParseFileResponse:
         type_counts[q.type.value] = type_counts.get(q.type.value, 0) + 1
 
     return ParseFileResponse(
-        filename="Banco_Demo_FCC_BUAP.xlsx",
+        filename=get_sample_bank_filename(subject),
         total_questions=len(questions),
         topics=topics,
         type_counts=type_counts,
@@ -97,14 +110,46 @@ def get_sample_bank() -> ParseFileResponse:
 
 
 @app.get("/api/templates/download/{fmt}")
-def download_official_template(fmt: str) -> StreamingResponse:
-    """Descarga una plantilla oficial de ejemplo (.xlsx, .csv, .docx o .txt) generada en RAM."""
+def download_official_template(
+    fmt: str,
+    mc_count: Optional[int] = None,
+    tf_count: Optional[int] = None,
+    open_count: Optional[int] = None,
+    include_sub_items: bool = True,
+    subject: Optional[str] = None,
+) -> StreamingResponse:
+    """Descarga una plantilla oficial o personalizada a la medida (.xlsx, .csv, .docx o .txt) generada en RAM."""
     if fmt.lower() not in ("xlsx", "csv", "docx", "txt"):
         raise HTTPException(
             status_code=400,
             detail="Formato de plantilla inválido. Use 'xlsx', 'csv', 'docx' o 'txt'.",
         )
-    buf, filename, media_type = generate_template_file(fmt)
+    buf, filename, media_type = generate_template_file(
+        fmt,
+        mc_count=mc_count,
+        tf_count=tf_count,
+        open_count=open_count,
+        include_sub_items=include_sub_items,
+        subject=subject,
+    )
+    headers = {
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "X-Export-Filename": filename,
+    }
+    return StreamingResponse(buf, media_type=media_type, headers=headers)
+
+
+@app.post("/api/templates/custom")
+def download_custom_template_post(cfg: CustomTemplateConfig) -> StreamingResponse:
+    """Descarga una plantilla Word/Excel configurada a la medida mediante POST."""
+    buf, filename, media_type = generate_template_file(
+        cfg.fmt,
+        mc_count=cfg.mc_count,
+        tf_count=cfg.tf_count,
+        open_count=cfg.open_count,
+        include_sub_items=cfg.include_sub_items,
+        subject=cfg.subject,
+    )
     headers = {
         "Content-Disposition": f'attachment; filename="{filename}"',
         "X-Export-Filename": filename,
@@ -159,13 +204,19 @@ def generate_exams_endpoint(payload: GenerateExamsRequest) -> StreamingResponse:
 # Servir la interfaz SPA de Vue 3 + Tailwind CSS directamente desde FastAPI para ejecución en 1 clic
 @app.get("/", response_class=HTMLResponse)
 def serve_spa_index():
-    dist_index = FRONTEND_DIST_DIR / "index.html"
-    if dist_index.exists():
-        return FileResponse(dist_index)
+    no_cache_headers = {
+        "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+        "Pragma": "no-cache",
+        "Expires": "0",
+    }
     src_index = FRONTEND_SRC_DIR / "index.html"
     if src_index.exists():
-        return FileResponse(src_index)
+        return FileResponse(src_index, headers=no_cache_headers)
+    dist_index = FRONTEND_DIST_DIR / "index.html"
+    if dist_index.exists():
+        return FileResponse(dist_index, headers=no_cache_headers)
     return HTMLResponse(
-        "<h1>Backend Generador de Exámenes BUAP Activo</h1><p>Visite <a href='/docs'>/docs</a></p>"
+        "<h1>Backend Generador de Exámenes BUAP Activo</h1><p>Visite <a href='/docs'>/docs</a></p>",
+        headers=no_cache_headers,
     )
 

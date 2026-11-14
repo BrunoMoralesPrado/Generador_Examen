@@ -21,8 +21,13 @@ from backend.models.schemas import (
     QuestionItem,
     QuestionType,
 )
-from backend.services.buap_assets import get_buap_shield_data_uri, get_sample_question_bank
-from backend.services.parser_service import parse_file_bytes
+from backend.services.buap_assets import (
+    get_buap_shield_data_uri,
+    get_sample_question_bank,
+    get_subject_sample_catalog,
+)
+from backend.services.parser_service import extract_sub_items_from_text, parse_file_bytes
+from backend.services.pdf_service import format_math_for_document, split_stem_and_items, stem_parts
 from backend.services.randomizer import OPTION_LETTERS, generate_exam_cases
 
 client = TestClient(app)
@@ -292,4 +297,432 @@ def test_stress_50_plus_versions_in_ram():
         assert "00_Clave_Maestra_Respuestas.pdf" in names
         pdf_files = [n for n in names if n.startswith("Examenes_PDF/")]
         assert len(pdf_files) == 55
+
+
+def test_subject_sample_catalog_and_all_subject_banks():
+    """
+    Punto 2: Verifica el catálogo de materias (/api/sample-banks) y los bancos de ejemplo
+    por materia (/api/sample-bank?subject=...) para computacion, matematicas, quimica, fisica y espanol.
+    """
+    catalog = get_subject_sample_catalog()
+    subject_ids = {item["id"] for item in catalog}
+    expected_subjects = {"computacion", "matematicas", "quimica", "fisica", "espanol"}
+    assert expected_subjects.issubset(subject_ids)
+
+    resp_cat = client.get("/api/sample-banks")
+    assert resp_cat.status_code == 200
+    cat_json = resp_cat.json()
+    assert len(cat_json) >= 5
+    for entry in cat_json:
+        assert {"id", "name", "subject", "faculty", "question_count", "description"}.issubset(entry.keys())
+
+    # Verificar carga individual de cada materia vía API
+    expected_counts = {
+        "computacion": 18,
+        "matematicas": 12,
+        "quimica": 12,
+        "fisica": 12,
+        "espanol": 12,
+    }
+    for subj, expected_len in expected_counts.items():
+        resp_s = client.get(f"/api/sample-bank?subject={subj}")
+        assert resp_s.status_code == 200
+        payload = resp_s.json()
+        assert payload["total_questions"] == expected_len
+        questions = payload["questions"]
+        assert len(questions) == expected_len
+        # Todas las materias deben incluir preguntas abiertas con sub_items a), b), c)
+        open_qs = [q for q in questions if q["type"] == "open_question"]
+        assert len(open_qs) >= 2
+        assert all(len(q["sub_items"]) >= 3 for q in open_qs)
+
+    # Verificar en Física la pregunta de diagramas de bloques con a) Reduce, b) Saca la función, c) Redibújalo
+    fis_bank = get_sample_question_bank("fisica")
+    control_open = [q for q in fis_bank if q.id == "q-fis-12"]
+    assert len(control_open) == 1
+    assert len(control_open[0].sub_items) == 3
+    assert "Reduce" in control_open[0].sub_items[0]
+    assert "función de transferencia" in control_open[0].sub_items[1]
+    assert "Redibújalo" in control_open[0].sub_items[2]
+    assert control_open[0].equation_latex is not None
+
+    # Verificar en Español la lectura de apoyo en image_caption
+    esp_bank = get_sample_question_bank("espanol")
+    assert any(q.image_caption and "Lectura:" in q.image_caption for q in esp_bank)
+
+    # Materia inexistente debe responder HTTP 400
+    resp_invalid = client.get("/api/sample-bank?subject=astrologia_avanzada")
+    assert resp_invalid.status_code == 400
+
+
+def test_custom_template_generation_and_roundtrip_parsing_docx_and_xlsx():
+    """
+    Puntos 4, 5 y 6: Verifica el generador de plantillas a medida en Word (.docx con tabla estructurada)
+    y Excel (.xlsx), tanto por GET como por POST, y comprueba que al subir la plantilla generada
+    a /api/parse-file se recuperan exactamente los tipos, temas e incisos a), b), c).
+    """
+    # 1. Plantilla Word (.docx) personalizada vía GET
+    resp_docx = client.get(
+        "/api/templates/download/docx",
+        params={
+            "mc_count": 3,
+            "tf_count": 2,
+            "open_count": 2,
+            "include_sub_items": True,
+            "subject": "Ingeniería de Control",
+        },
+    )
+    assert resp_docx.status_code == 200
+    assert resp_docx.content.startswith(b"PK")
+
+    # Inspeccionar estructura de la tabla de Word generada
+    doc = Document(io.BytesIO(resp_docx.content))
+    assert len(doc.tables) == 1
+    table = doc.tables[0]
+    assert len(table.rows) == 1 + 7  # 1 encabezado + 7 reactivos (3 MC + 2 TF + 2 Abiertas)
+
+    # Subir el mismo .docx a /api/parse-file y verificar round-trip
+    parsed_docx = client.post(
+        "/api/parse-file",
+        files={
+            "file": (
+                "Plantilla_Control.docx",
+                resp_docx.content,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert parsed_docx.status_code == 200
+    data_docx = parsed_docx.json()
+    assert data_docx["total_questions"] == 7
+    assert data_docx["type_counts"]["multiple_choice"] == 3
+    assert data_docx["type_counts"]["true_false"] == 2
+    assert data_docx["type_counts"]["open_question"] == 2
+    assert data_docx["topics"] == {"Ingeniería de Control": 7}
+    open_parsed = [q for q in data_docx["questions"] if q["type"] == "open_question"]
+    assert len(open_parsed) == 2
+    for oq in open_parsed:
+        assert len(oq["sub_items"]) >= 3
+        assert oq["sub_items"][0].startswith("a)")
+        assert oq["sub_items"][1].startswith("b)")
+        assert oq["sub_items"][2].startswith("c)")
+
+    # 2. Plantilla Excel (.xlsx) personalizada vía POST /api/templates/custom
+    resp_xlsx = client.post(
+        "/api/templates/custom",
+        json={
+            "fmt": "xlsx",
+            "mc_count": 4,
+            "tf_count": 1,
+            "open_count": 2,
+            "include_sub_items": True,
+            "subject": "Química Analítica",
+        },
+    )
+    assert resp_xlsx.status_code == 200
+    assert resp_xlsx.content.startswith(b"PK")
+
+    parsed_xlsx = client.post(
+        "/api/parse-file",
+        files={
+            "file": (
+                "Plantilla_Quimica.xlsx",
+                resp_xlsx.content,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+        },
+    )
+    assert parsed_xlsx.status_code == 200
+    data_xlsx = parsed_xlsx.json()
+    assert data_xlsx["total_questions"] == 7
+    assert data_xlsx["type_counts"]["multiple_choice"] == 4
+    assert data_xlsx["type_counts"]["true_false"] == 1
+    assert data_xlsx["type_counts"]["open_question"] == 2
+    assert data_xlsx["topics"] == {"Química Analítica": 7}
+    open_xlsx = [q for q in data_xlsx["questions"] if q["type"] == "open_question"]
+    assert all(len(oq["sub_items"]) >= 3 for oq in open_xlsx)
+
+
+def test_docx_table_parser_resilient_to_multiline_cells_and_open_sub_items():
+    """
+    Puntos 4 y 5: Verifica que la tabla estructurada de Word soporte saltos de línea (Enter)
+    dentro de las celdas sin desconfigurarse, y que separe incisos a), b), c) en preguntas
+    abiertas tanto desde la columna de incisos como desde el propio enunciado.
+    """
+    doc = Document()
+    headers = [
+        "#",
+        "Tema",
+        "Tipo",
+        "Pregunta / Enunciado",
+        "Incisos o Sub-preguntas (A, B, C...)",
+        "Respuesta / Guía",
+        "Puntos",
+    ]
+    tbl = doc.add_table(rows=1, cols=len(headers))
+    for i, h in enumerate(headers):
+        tbl.rows[0].cells[i].text = h
+
+    # Fila 1: Opción múltiple con varios saltos de línea (Enter) dentro del enunciado
+    r1 = tbl.add_row().cells
+    r1[0].text = "1"
+    r1[1].text = "Sistemas de Control"
+    r1[2].text = "Opción Múltiple"
+    r1[3].text = (
+        "Considere un sistema en lazo cerrado con retroalimentación unitaria.\n"
+        "Si la ganancia directa es G(s) = K / (s + 2),\n"
+        "¿cuál es el polo en lazo cerrado?"
+    )
+    r1[4].text = "a) s = -2\nb) s = -(2 + K)\nc) s = K\nd) s = 0"
+    r1[5].text = "B"
+    r1[6].text = "2"
+
+    # Fila 2: Pregunta abierta con sub_items explícitos en la celda de incisos
+    r2 = tbl.add_row().cells
+    r2[0].text = "2"
+    r2[1].text = "Sistemas de Control"
+    r2[2].text = "Abierta"
+    r2[3].text = "Dado el diagrama de bloques mostrado en el pizarrón:\nResuelva ordenadamente cada inciso."
+    r2[4].text = (
+        "a) Reduce el diagrama de bloques paso a paso\n"
+        "b) Saca la función de transferencia C(s)/R(s)\n"
+        "c) Redibújalo en su forma canónica"
+    )
+    r2[5].text = "Reducción en serie y lazo de realimentación negativa."
+    r2[6].text = "5"
+
+    # Fila 3: Pregunta abierta donde el profesor escribió a), b), c) corridos en el enunciado
+    r3 = tbl.add_row().cells
+    r3[0].text = "3"
+    r3[1].text = "Álgebra Lineal"
+    r3[2].text = "Abierta"
+    r3[3].text = (
+        "Dada la matriz A de 2x2: "
+        "a) Calcula su determinante. "
+        "b) Obtén sus valores propios. "
+        "c) Comprueba la traza."
+    )
+    r3[4].text = ""
+    r3[5].text = "det(A), polinomio característico y suma de eigenvalores."
+    r3[6].text = "3"
+
+    buf = io.BytesIO()
+    doc.save(buf)
+
+    parsed = parse_file_bytes(buf.getvalue(), "examen_multilinea.docx")
+    assert parsed.total_questions == 3
+
+    q1, q2, q3 = parsed.questions
+    assert q1.type == QuestionType.MULTIPLE_CHOICE
+    assert "G(s) = K / (s + 2)" in q1.stem
+    assert q1.correct_answer == "B"
+    assert q1.points == 2.0
+
+    assert q2.type == QuestionType.OPEN_QUESTION
+    assert len(q2.sub_items) == 3
+    assert q2.sub_items[0].startswith("a) Reduce el diagrama")
+    assert q2.sub_items[1].startswith("b) Saca la función")
+    assert q2.sub_items[2].startswith("c) Redibújalo")
+    assert q2.points == 5.0
+
+    assert q3.type == QuestionType.OPEN_QUESTION
+    assert "Dada la matriz A de 2x2:" in q3.stem
+    assert len(q3.sub_items) == 3
+    assert q3.sub_items[0] == "a) Calcula su determinante."
+    assert q3.sub_items[1] == "b) Obtén sus valores propios."
+    assert q3.sub_items[2] == "c) Comprueba la traza."
+
+
+def test_math_formatter_and_stem_parts_splitting():
+    """
+    Puntos 3 y 5: Verifica que format_math_for_document traduzca comandos LaTeX a notación
+    matemática Unicode limpia y que split_stem_and_items / stem_parts separe los incisos a), b), c).
+    """
+    assert format_math_for_document(r"\frac{Y(s)}{X(s)}") == "(Y(s)) / (X(s))"
+    assert format_math_for_document(r"\sqrt{x^{2} + y^{2}}") == "√(x² + y²)"
+    assert format_math_for_document(r"2 H_2 + O_2 \rightarrow 2 H_2O") == "2 H₂ + O₂ → 2 H₂O"
+    assert format_math_for_document(r"$\alpha + \beta \leq \pi \pm \Delta$") == "α + β ≤ π ± Δ"
+    assert format_math_for_document(r"\int_{0}^{\infty} x^{3} dx") == "∫₀^∞ x³ dx"
+
+    # Verificar extracción de sub_items inline en parser y en exportador
+    clean_stem, subs = extract_sub_items_from_text(
+        "Resuelve el circuito: a) Calcula la corriente total b) Obtén el voltaje en R1 c) Dibuja el fasor"
+    )
+    assert clean_stem == "Resuelve el circuito:"
+    assert subs == [
+        "a) Calcula la corriente total",
+        "b) Obtén el voltaje en R1",
+        "c) Dibuja el fasor",
+    ]
+
+    q_open = QuestionItem(
+        id="q-open-test",
+        topic="Control",
+        type=QuestionType.OPEN_QUESTION,
+        stem="Para el sistema con función de transferencia:",
+        sub_items=[
+            r"a) Reduce el bloque \frac{G_1}{1 + G_1 H}",
+            "b) Obtén los polos",
+            "c) Redibújalo",
+        ],
+    )
+    main_lines, items = stem_parts(q_open)
+    assert main_lines == ["Para el sistema con función de transferencia:"]
+    assert len(items) == 3
+    assert items[0] == ("a)", "Reduce el bloque (G₁) / (1 + G₁ H)")
+    assert items[1] == ("b)", "Obtén los polos")
+    assert items[2] == ("c)", "Redibújalo")
+
+
+def test_export_pdf_and_docx_with_images_equations_captions_and_sub_items():
+    """
+    Puntos 3 y 5: Verifica de extremo a extremo que un banco con imágenes en Base64,
+    texto complementario (image_caption), ecuaciones (equation_latex) y preguntas abiertas
+    con incisos (sub_items: a), b), c)) se propague en el randomizer y se exporte sin errores
+    tanto en PDF como en Word (.docx) y en el paquete .ZIP con Hoja Maestra.
+    """
+    sample_img_uri = get_buap_shield_data_uri()
+    rich_bank = [
+        QuestionItem(
+            id="q-rich-mc",
+            topic="Sistemas de Control",
+            type=QuestionType.MULTIPLE_CHOICE,
+            stem=r"¿Cuál es la ganancia estática del sistema \frac{10}{s + 5}?",
+            options=["K = 2", "K = 5", "K = 10", "K = 0.5"],
+            correct_answer="A",
+            equation_latex=r"G(s) = \frac{10}{s + 5}",
+            image_base64=sample_img_uri,
+            image_caption="Figura 1. Diagrama del bloque de primer orden.",
+        ),
+        QuestionItem(
+            id="q-rich-open",
+            topic="Sistemas de Control",
+            type=QuestionType.OPEN_QUESTION,
+            stem="Observa el diagrama de bloques adjunto y resuelve cada inciso:",
+            sub_items=[
+                "a) Reduce el diagrama de bloques.",
+                r"b) Saca la función de transferencia T(s) = \frac{Y(s)}{R(s)}.",
+                "c) Redibújalo en su forma equivalente.",
+            ],
+            correct_answer=r"T(s) = \frac{G_1 G_2}{1 + G_1 G_2 H}",
+            open_lines=5,
+            points=3.0,
+            equation_latex=r"T(s) = \frac{G_1(s) G_2(s)}{1 + G_1(s) G_2(s) H(s)}",
+            image_base64=sample_img_uri,
+            image_caption="Nota: Considere retroalimentación negativa en el sumador principal.",
+        ),
+    ]
+
+    cfg_single = ExamConfig(
+        num_versions=1,
+        shuffle_questions=False,
+        shuffle_options=False,
+        export_formats=["pdf"],
+        include_master_key=False,
+        template_mode="buap",
+    )
+
+    # Verificar propagación en el motor combinatorio
+    cases = generate_exam_cases(rich_bank, cfg_single)
+    assert len(cases) == 1
+    rq_mc, rq_open = cases[0].questions
+    assert rq_mc.image_base64 == sample_img_uri
+    assert rq_mc.image_caption == "Figura 1. Diagrama del bloque de primer orden."
+    assert rq_mc.equation_latex == r"G(s) = \frac{10}{s + 5}"
+    assert len(rq_open.sub_items) == 3
+
+    # 1. Exportar a PDF directo
+    resp_pdf = client.post(
+        "/api/generate-exams",
+        json=GenerateExamsRequest(config=cfg_single, questions=rich_bank).model_dump(),
+    )
+    assert resp_pdf.status_code == 200
+    assert resp_pdf.content.startswith(b"%PDF")
+    assert len(resp_pdf.content) > 2000
+
+    # 2. Exportar a Word (.docx) directo e inspeccionar su contenido interno
+    cfg_docx = cfg_single.model_copy(update={"export_formats": ["docx"]})
+    resp_docx = client.post(
+        "/api/generate-exams",
+        json=GenerateExamsRequest(config=cfg_docx, questions=rich_bank).model_dump(),
+    )
+    assert resp_docx.status_code == 200
+    assert resp_docx.content.startswith(b"PK")
+
+    doc_out = Document(io.BytesIO(resp_docx.content))
+    all_paragraphs_text = "\n".join(p.text for p in doc_out.paragraphs if p.text)
+    all_tables_text = "\n".join(
+        cell.text for tbl in doc_out.tables for row in tbl.rows for cell in row.cells if cell.text
+    )
+
+    # Verificar que los incisos a), b), c) estén en párrafos independientes en Word
+    assert "a) Reduce el diagrama de bloques." in all_paragraphs_text
+    assert "b) Saca la función de transferencia T(s) = (Y(s)) / (R(s))." in all_paragraphs_text
+    assert "c) Redibújalo en su forma equivalente." in all_paragraphs_text
+
+    # Verificar que las ecuaciones formateadas y los pies de figura estén en tablas destacadas
+    assert "G(s) = (10) / (s + 5)" in all_tables_text
+    assert "Figura 1. Diagrama del bloque de primer orden." in all_tables_text
+    assert "Nota: Considere retroalimentación negativa" in all_tables_text
+
+    # Verificar que las imágenes se hayan incrustado en el documento Word (escudo + 2 figuras)
+    assert len(doc_out.inline_shapes) >= 3
+
+    # 3. Exportar paquete .ZIP con Hoja Maestra de Respuestas
+    cfg_zip = cfg_single.model_copy(
+        update={"num_versions": 2, "export_formats": ["pdf", "docx"], "include_master_key": True}
+    )
+    resp_zip = client.post(
+        "/api/generate-exams",
+        json=GenerateExamsRequest(config=cfg_zip, questions=rich_bank).model_dump(),
+    )
+    assert resp_zip.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(resp_zip.content), "r") as zf:
+        assert "00_Clave_Maestra_Respuestas.pdf" in zf.namelist()
+        master_pdf_bytes = zf.read("00_Clave_Maestra_Respuestas.pdf")
+        assert master_pdf_bytes.startswith(b"%PDF")
+
+
+def test_frontend_spa_contract_all_8_points():
+    """
+    Puntos 1 al 8: Verifica que el endpoint raíz '/' sirva la aplicación web y que contenga
+    los elementos clave del contrato entre frontend y backend para los 8 puntos del documento.
+    """
+    resp = client.get("/")
+    assert resp.status_code == 200
+    html = resp.text
+
+    # Punto 1: Límite máximo de 30 versiones en la UI
+    assert "MAX_VERSIONS = 30" in html
+
+    # Punto 2 y 7: Catálogo de 5 materias, vaciar preguntas e inicio limpio
+    for subj in ("computacion", "matematicas", "quimica", "fisica", "espanol"):
+        assert subj in html
+    assert "/api/sample-banks" in html
+    assert "/api/sample-bank?subject=" in html
+    assert "clearQuestionsOnly" in html
+    assert "startFromScratch" in html
+    assert "Vaciar preguntas" in html
+    assert "Nuevo desde cero" in html
+
+    # Punto 3: Imágenes, notas complementarias y editor de ecuaciones
+    assert "equation_latex" in html
+    assert "image_base64" in html
+    assert "image_caption" in html
+    assert "renderMath" in html
+
+    # Puntos 4 y 6: Configurador de plantilla a medida en Word y Excel
+    assert "Crear plantilla a mi medida" in html
+    assert "templateModal" in html
+    assert "include_sub_items" in html
+
+    # Punto 5: Preguntas abiertas con incisos a), b), c)
+    assert "sub_items" in html
+    assert "Separar a), b), c) del enunciado" in html
+
+    # Punto 8: Biblioteca 'Mis exámenes guardados'
+    assert "buap_saved_exams_library_v1" in html
+    assert "Mis exámenes guardados" in html
+    assert "Guardar este examen en mi biblioteca" in html
+
 

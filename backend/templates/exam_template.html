@@ -147,6 +147,54 @@
       margin-left: 18px;
       margin-right: 10px;
     }
+    .stem-line { display: block; }
+    .math-block {
+      text-align: center;
+      font-size: 11.5pt;
+      background-color: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      padding: 5px 10px;
+      margin: 5px auto 6px auto;
+      width: 78%;
+      font-family: "DejaVu Sans", "Cambria Math", "Segoe UI Symbol", Arial, sans-serif;
+    }
+    .question-figure {
+      text-align: center;
+      margin: 6px 0 4px 0;
+    }
+    .question-figure img {
+      max-height: 180px;
+      max-width: 90%;
+      object-fit: contain;
+      border: 1px solid #e2e8f0;
+      border-radius: 3px;
+      padding: 2px;
+    }
+    .support-note {
+      background-color: #f1f5f9;
+      border-left: 4px solid #009CDE;
+      padding: 5px 10px;
+      font-size: 9pt;
+      color: #334155;
+      margin: 4px 0 6px 0;
+      white-space: pre-line;
+    }
+    .sub-items {
+      margin: 4px 0 4px 18px;
+    }
+    .sub-item {
+      margin-bottom: 4px;
+      padding-left: 22px;
+      text-indent: -22px;
+    }
+    .sub-label {
+      font-weight: bold;
+      display: inline-block;
+      width: 22px;
+      text-indent: 0;
+    }
+
   </style>
 </head>
 <body>
@@ -255,16 +303,32 @@
 
   <!-- Listado de Reactivos -->
   {% for q in case.questions %}
+  {% set parts = stem_parts(q) %}
   <div class="question-block">
     <div class="question-stem">
-      {{ q.number }}. {{ q.stem }}
+      {{ q.number }}.
+      {% for ln in parts[0] %}<span class="stem-line">{{ ln }}</span>{% endfor %}
       <span class="question-topic-tag">[{{ q.topic }}]</span>
     </div>
+
+    {% if q.equation_latex %}
+    <div class="math-block">{{ q.equation_latex|math }}</div>
+    {% endif %}
+
+    {% if q.image_base64 %}
+    <div class="question-figure">
+      <img src="{{ img_uri(q.image_base64) }}" alt="Figura de la pregunta {{ q.number }}" style="max-height: 180px; max-width: 90%; object-fit: contain;" />
+    </div>
+    {% endif %}
+
+    {% if q.image_caption %}
+    <div class="support-note">{{ q.image_caption|math }}</div>
+    {% endif %}
 
     {% if q.type.value == "multiple_choice" %}
     <ul class="options-list">
       {% for opt in q.options %}
-      <li><span class="option-letter">{{ opt.letter|lower }})</span> {{ opt.text }}</li>
+      <li><span class="option-letter">{{ opt.letter|lower }})</span> {{ opt.text|math }}</li>
       {% endfor %}
     </ul>
     {% elif q.type.value == "true_false" %}
@@ -273,12 +337,18 @@
       ( &nbsp;&nbsp;&nbsp; ) <strong>Falso</strong>
     </div>
     {% else %}
+    {% if parts[1] %}
+    <div class="sub-items">
+      {% for label, body in parts[1] %}
+      <div class="sub-item"><span class="sub-label">{{ label }}</span> {{ body }}</div>
+      {% endfor %}
+    </div>
+    {% endif %}
     {% for _ in range(q.open_lines) %}
     <div class="open-line"></div>
     {% endfor %}
     {% endif %}
   </div>
-  {% endfor %}
-</body>
+  {% endfor %}</body>
 </html>
 

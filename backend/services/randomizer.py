@@ -35,6 +35,10 @@ class RenderedQuestion:
     correct_text: str = ""
     open_lines: int = 4
     points: float = 1.0
+    sub_items: List[str] = field(default_factory=list)
+    image_base64: Optional[str] = None
+    image_caption: Optional[str] = None
+    equation_latex: Optional[str] = None
 
 
 @dataclass
@@ -45,6 +49,16 @@ class ExamCase:
     version_label: str
     filename_stem: str
     questions: List[RenderedQuestion]
+
+
+def _extras(q: QuestionItem) -> dict:
+    """Campos complementarios (incisos, imagen, nota, ecuación) copiados tal cual al reactivo renderizado."""
+    return {
+        "sub_items": list(getattr(q, "sub_items", None) or []),
+        "image_base64": getattr(q, "image_base64", None),
+        "image_caption": getattr(q, "image_caption", None),
+        "equation_latex": getattr(q, "equation_latex", None),
+    }
 
 
 def _get_version_label(case_number: int) -> str:
@@ -167,6 +181,7 @@ def generate_exam_cases(
                         correct_text=new_correct_text,
                         open_lines=q_orig.open_lines,
                         points=q_orig.points,
+                        **_extras(q_orig),
                     )
                 )
 
@@ -189,6 +204,7 @@ def generate_exam_cases(
                         correct_text=corr_label,
                         open_lines=q_orig.open_lines,
                         points=q_orig.points,
+                        **_extras(q_orig),
                     )
                 )
 
@@ -206,6 +222,7 @@ def generate_exam_cases(
                         correct_text=q_orig.correct_answer or "Evaluación según criterio docente.",
                         open_lines=q_orig.open_lines or 4,
                         points=q_orig.points,
+                        **_extras(q_orig),
                     )
                 )
 

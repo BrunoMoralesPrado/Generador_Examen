@@ -7,8 +7,10 @@ Autores: Bruno Morales Prado y Carlos Zárate Castillo - BUAP
 from __future__ import annotations
 
 import io
+import os
+import re
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 from xml.sax.saxutils import escape as xml_escape
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -43,6 +45,405 @@ _jinja_env = Environment(
     loader=FileSystemLoader(str(TEMPLATES_DIR)),
     autoescape=select_autoescape(["html", "xml"]),
 )
+
+# ---------------------------------------------------------------------------
+# Traductor de ecuaciones LaTeX -> texto cómodo/legible (Unicode)
+# ---------------------------------------------------------------------------
+_SUP_MAP = dict(zip("0123456789+-=()ni", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ"))
+_SUP_MAP["−"] = "⁻"
+_SUB_MAP = dict(zip("0123456789+-=()aehijklmnoprstuvx", "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ"))
+_SUB_MAP["−"] = "₋"
+
+_GREEK = {
+    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "varepsilon": "ε",
+    "zeta": "ζ", "eta": "η", "theta": "θ", "vartheta": "ϑ", "iota": "ι", "kappa": "κ",
+    "lambda": "λ", "mu": "μ", "nu": "ν", "xi": "ξ", "pi": "π", "rho": "ρ", "sigma": "σ",
+    "tau": "τ", "upsilon": "υ", "phi": "φ", "varphi": "φ", "chi": "χ", "psi": "ψ", "omega": "ω",
+    "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ", "Lambda": "Λ", "Xi": "Ξ", "Pi": "Π",
+    "Sigma": "Σ", "Upsilon": "Υ", "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω",
+}
+_SYMBOLS = {
+    **_GREEK,
+    "int": "∫", "iint": "∬", "oint": "∮", "sum": "∑", "prod": "∏",
+    "pm": "±", "mp": "∓", "leq": "≤", "le": "≤", "geq": "≥", "ge": "≥", "neq": "≠", "ne": "≠",
+    "times": "×", "div": "÷", "cdot": "·", "rightarrow": "→", "to": "→", "leftarrow": "←",
+    "Rightarrow": "⇒", "Leftarrow": "⇐", "leftrightarrow": "↔", "Leftrightarrow": "⇔",
+    "infty": "∞", "approx": "≈", "equiv": "≡", "sim": "∼", "propto": "∝", "partial": "∂",
+    "nabla": "∇", "in": "∈", "notin": "∉", "subset": "⊂", "cup": "∪", "cap": "∩",
+    "forall": "∀", "exists": "∃", "emptyset": "∅", "ldots": "…", "cdots": "⋯", "dots": "…",
+    "degree": "°", "circ": "°", "angle": "∠", "perp": "⊥", "parallel": "∥", "ll": "≪", "gg": "≫",
+    "hbar": "ħ", "ell": "ℓ", "prime": "′", "neg": "¬", "land": "∧", "lor": "∨",
+}
+_FUNC_NAMES = {
+    "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
+    "log", "ln", "lg", "exp", "lim", "max", "min", "det", "mod", "gcd", "dim", "ker", "sup", "inf",
+}
+_TEXT_CMDS = {
+    "text", "textbf", "textit", "mathrm", "mathbf", "mathit", "mathbb", "mathcal", "operatorname",
+    "vec", "hat", "bar", "overline", "underline", "dot", "ddot", "tilde", "boldsymbol", "mbox",
+}
+_SPACE_CMDS = {",", ";", ":", "!", " ", "quad", "qquad", "\\"}
+_ESCAPED = set("{}%$&#_")
+
+_CMD_RE = re.compile(r"\\([A-Za-z]+|.)", re.S)
+_MATH_TRIGGER_RE = re.compile(r"[\\^_$]")
+_DOLLAR_PAIR_RE = re.compile(r"\$\$(.+?)\$\$|\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)", re.S)
+
+
+def _read_group(s: str, i: int):
+    """Lee un grupo `{...}` balanceado que inicia en s[i]. Devuelve (contenido, índice_siguiente)."""
+    depth = 0
+    for j in range(i, len(s)):
+        if s[j] == "{":
+            depth += 1
+        elif s[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return s[i + 1 : j], j + 1
+    return s[i + 1 :], len(s)
+
+
+def _read_arg(s: str, i: int):
+    """Lee un argumento LaTeX: grupo `{..}`, comando `\\x` o un solo carácter."""
+    while i < len(s) and s[i] == " ":
+        i += 1
+    if i >= len(s):
+        return "", i
+    if s[i] == "{":
+        return _read_group(s, i)
+    if s[i] == "\\":
+        m = re.compile(r"\\[A-Za-z]+|\\.").match(s, i)
+        if m:
+            return m.group(0), m.end()
+    return s[i], i + 1
+
+
+def _script(content: str, table: dict, mark: str) -> str:
+    """Convierte contenido a super/subíndice Unicode; si no se puede, usa `^(..)` / `_(..)`."""
+    if content and all(c in table for c in content):
+        return "".join(table[c] for c in content)
+    if len(content) == 1:
+        return f"{mark}{content}"
+    return f"{mark}({content})"
+
+
+def _convert_latex(s: str) -> str:
+    out: List[str] = []
+    i, n = 0, len(s)
+    while i < n:
+        ch = s[i]
+        if ch == "\\":
+            m = _CMD_RE.match(s, i)
+            if not m:
+                out.append(ch)
+                i += 1
+                continue
+            name = m.group(1)
+            end = m.end()
+            if name in ("frac", "dfrac", "tfrac"):
+                a, end = _read_arg(s, end)
+                b, end = _read_arg(s, end)
+                out.append(f"({_convert_latex(a)}) / ({_convert_latex(b)})")
+            elif name == "sqrt":
+                idx = ""
+                if s.startswith("[", end):
+                    close = s.find("]", end)
+                    if close > 0:
+                        idx = s[end + 1 : close]
+                        end = close + 1
+                a, end = _read_arg(s, end)
+                prefix = "".join(_SUP_MAP.get(c, c) for c in idx) if idx else ""
+                out.append(f"{prefix}√({_convert_latex(a)})")
+            elif name in _TEXT_CMDS:
+                a, end = _read_arg(s, end)
+                out.append(_convert_latex(a))
+            elif name in ("left", "right"):
+                if end < n and s[end] == ".":
+                    end += 1
+            elif name in _SYMBOLS:
+                out.append(_SYMBOLS[name])
+            elif name in _FUNC_NAMES:
+                out.append(name)
+            elif name in _SPACE_CMDS:
+                out.append(" ")
+            elif name in _ESCAPED:
+                out.append(name)
+            else:
+                # Comando desconocido (p. ej. ruta de Windows "C:\Users"): se deja intacto.
+                out.append(m.group(0))
+            i = end
+        elif ch == "^" or ch == "_":
+            is_sup = ch == "^"
+            table = _SUP_MAP if is_sup else _SUB_MAP
+            mark = "^" if is_sup else "_"
+            j = i + 1
+            if j < n and s[j] in "{\\":
+                arg, end = _read_arg(s, j)
+                out.append(_script(_convert_latex(arg), table, mark))
+                i = end
+                continue
+            m_num = re.compile(r"-?\d+" if is_sup else r"\d+").match(s, j)
+            tail = "".join(out)[-2:]
+            prev = tail[-1:]
+            prev2 = tail[-2:-1]
+            if m_num and (is_sup or (prev and not prev2.isalpha() and (prev.isalnum() or prev in ")]}" or ord(prev) > 127))):
+                out.append("".join(table[c] for c in m_num.group(0)))
+                i = m_num.end()
+            elif (
+                j < n
+                and s[j].isalpha()
+                and (j + 1 >= n or not s[j + 1].isalnum())
+                and (is_sup or (prev.isalpha() and not prev2.isalpha()))
+                and s[j] in table
+            ):
+                out.append(table[s[j]])
+                i = j + 1
+            else:
+                out.append(ch)
+                i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def format_math_for_document(text: str) -> str:
+    """
+    Traduce expresiones LaTeX comunes a un formato cómodo y legible (Unicode) para PDF/Word:
+      \\frac{a}{b} -> (a) / (b);  \\sqrt{x} -> √(x);  x^2 -> x²;  H_2O -> H₂O;
+      \\alpha -> α;  \\int -> ∫;  \\leq -> ≤;  \\rightarrow -> →;  $...$ / $$...$$ -> sin delimitadores.
+    Texto sin marcas LaTeX se devuelve tal cual (no altera rutas, guiones bajos de código, etc.).
+    """
+    if not text:
+        return "" if text is None else text
+    s = str(text)
+    if not _MATH_TRIGGER_RE.search(s):
+        return s
+    s = s.replace("\\$", "\x00")
+    s = _DOLLAR_PAIR_RE.sub(lambda m: m.group(1) if m.group(1) is not None else m.group(2), s)
+    s = s.replace("$$", "")
+    s = s.replace("\\(", "").replace("\\)", "").replace("\\[", "").replace("\\]", "")
+    s = _convert_latex(s)
+    return s.replace("\x00", "$")
+
+
+# ---------------------------------------------------------------------------
+# Preguntas abiertas con varios incisos (a), b), c)) o saltos de línea
+# ---------------------------------------------------------------------------
+_LABEL_RE = re.compile(r"^\s*(\(?(?:[A-Za-z]|[ivxIVX]{2,4})\)|\d{1,2}\)|\d{1,2}\.(?=\s))\s*(.*)$", re.S)
+_INLINE_MARK_RE = re.compile(r"(?<!\S)\(?([a-hA-H])\)\s*")
+
+
+def split_stem_and_items(stem: str, sub_items=None):
+    """
+    Separa el enunciado en (texto_principal, incisos, auto_etiquetar).
+    - Si hay `sub_items`, se usan tal cual.
+    - Si el enunciado trae incisos corridos `a) ... b) ... c) ...` se parten en renglones.
+    - Si trae saltos de línea, la primera línea es el enunciado y las demás son incisos.
+    """
+    stem = (stem or "").strip()
+    items = [str(x).strip() for x in (sub_items or []) if str(x).strip()]
+    if items:
+        return stem, items, True
+
+    matches = list(_INLINE_MARK_RE.finditer(stem))
+    chain: list = []
+    for m in matches:
+        if not chain:
+            if m.group(1).lower() == "a":
+                chain = [m]
+        elif m.group(1).lower() == chr(ord("a") + len(chain)):
+            chain.append(m)
+    if len(chain) >= 2:
+        ends = [m.start() for m in chain[1:]] + [len(stem)]
+        parts = [stem[m.end() : e].strip() for m, e in zip(chain, ends)]
+        if all(parts):
+            main = stem[: chain[0].start()].strip()
+            letters = [m.group(1).lower() for m in chain]
+            flat = [re.sub(r"\s*\n\s*", " ", p) for p in parts]
+            return main, [f"{lt}) {p}" for lt, p in zip(letters, flat)], False
+
+    lines = [ln.strip() for ln in stem.splitlines() if ln.strip()]
+    if len(lines) > 1:
+        first_labeled = next((k for k, ln in enumerate(lines) if _LABEL_RE.match(ln)), None)
+        if first_labeled is not None:
+            return "\n".join(lines[:first_labeled]), lines[first_labeled:], False
+        return lines[0], lines[1:], False
+    return stem, [], False
+
+
+def stem_parts(q):
+    """
+    Devuelve (main_lines, items) listos para renderizar, con ecuaciones ya formateadas.
+    items = lista de tuplas (etiqueta, texto), p. ej. ("a)", "Reduce el diagrama").
+    Solo las preguntas abiertas se desglosan en incisos; las demás conservan sus saltos de línea.
+    """
+    stem = getattr(q, "stem", "") or ""
+    if getattr(q, "type", None) == QuestionType.OPEN_QUESTION:
+        main, raw_items, auto = split_stem_and_items(stem, getattr(q, "sub_items", None))
+    else:
+        main, raw_items, auto = stem.strip(), [], False
+
+    main_lines = [format_math_for_document(ln.strip()) for ln in main.splitlines() if ln.strip()]
+    items = []
+    for idx, raw in enumerate(raw_items):
+        m = _LABEL_RE.match(raw)
+        if m:
+            label, body = m.group(1), m.group(2)
+        else:
+            label, body = (f"{chr(97 + idx % 26)})" if auto else ""), raw
+        items.append((label, format_math_for_document(body.strip())))
+    return main_lines, items
+
+
+# ---------------------------------------------------------------------------
+# Imágenes en Base64 (compartido por PDF y Word)
+# ---------------------------------------------------------------------------
+def image_data_uri(b64: str) -> str:
+    """Normaliza un Base64 puro o Data URI a Data URI válido para <img src>."""
+    raw = (b64 or "").strip()
+    if not raw:
+        return ""
+    return raw if raw.lower().startswith("data:") else f"data:image/png;base64,{raw}"
+
+
+def load_image_bytes(b64: str):
+    """
+    Decodifica una imagen Base64 en memoria. Devuelve (bytes_png_o_jpg, ancho_px, alto_px)
+    o None si no es una imagen legible. Formatos no soportados por ReportLab/Word
+    (WebP, BMP raros, etc.) se convierten a PNG con Pillow.
+    """
+    if not b64 or not str(b64).strip():
+        return None
+    try:
+        data = decode_base64_image(str(b64))
+        from PIL import Image as PILImage
+
+        with PILImage.open(io.BytesIO(data)) as im:
+            fmt = (im.format or "").upper()
+            w, h = im.size
+            if fmt in ("PNG", "JPEG", "GIF"):
+                return data, w, h
+            conv = io.BytesIO()
+            im.convert("RGBA" if "A" in im.mode else "RGB").save(conv, format="PNG")
+            return conv.getvalue(), w, h
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Fuente Unicode para símbolos matemáticos en ReportLab (Helvetica no los trae)
+# ---------------------------------------------------------------------------
+_MATH_FONT_NAME = "ExamMathSym"
+_math_font_state: dict = {}
+_PROBE_CHARS = "⁴₂√∫α≤→∑"
+
+
+def _math_font_candidates() -> List[str]:
+    cands = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/Library/Fonts/Arial Unicode.ttf",
+        "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+    ]
+    try:
+        import matplotlib  # type: ignore
+
+        cands.append(str(Path(matplotlib.__file__).parent / "mpl-data" / "fonts" / "ttf" / "DejaVuSans.ttf"))
+    except Exception:
+        pass
+    win = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
+    cands += [str(win / n) for n in ("seguisym.ttf", "l_10646.ttf", "arial.ttf", "segoeui.ttf")]
+    return cands
+
+
+def _get_math_font() -> Optional[str]:
+    """Registra (una sola vez) la mejor fuente TTF disponible con cobertura matemática."""
+    if "name" in _math_font_state:
+        return _math_font_state["name"]
+    best_path, best_score = None, 0
+    try:
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+
+        for path in _math_font_candidates():
+            if not os.path.isfile(path):
+                continue
+            try:
+                font = TTFont(_MATH_FONT_NAME, path)
+                score = sum(1 for c in _PROBE_CHARS if ord(c) in font.face.charToGlyph)
+            except Exception:
+                continue
+            if score > best_score:
+                best_path, best_score = path, score
+            if score == len(_PROBE_CHARS):
+                break
+        if best_path and best_score >= 6:
+            pdfmetrics.registerFont(TTFont(_MATH_FONT_NAME, best_path))
+            _math_font_state["name"] = _MATH_FONT_NAME
+            return _MATH_FONT_NAME
+    except Exception:
+        pass
+    _math_font_state["name"] = None
+    return None
+
+
+_ASCII_ALT = {
+    "√": "sqrt", "∫": "int", "∑": "sum", "∏": "prod", "≤": "<=", "≥": ">=", "≠": "!=", "→": "->",
+    "←": "<-", "⇒": "=>", "⇔": "<=>", "↔": "<->", "∞": "inf", "≈": "~=", "≡": "==", "∂": "d",
+    "∈": " in ", "−": "-", "⋯": "...", "…": "...", "∇": "nabla", "∠": "ang", "′": "'",
+}
+_ASCII_ALT.update({v: k for k, v in _GREEK.items()})
+_ASCII_ALT.update({v: f"^{k}" for k, v in _SUP_MAP.items() if k != "−"})
+_ASCII_ALT.update({v: f"_{k}" for k, v in _SUB_MAP.items() if k != "−"})
+
+
+def _needs_symbol_font(ch: str) -> bool:
+    try:
+        ch.encode("cp1252")
+        return False
+    except UnicodeEncodeError:
+        return True
+
+
+def rl_markup(text: str, math: bool = True, line_breaks: bool = True) -> str:
+    """
+    Texto -> marcado seguro para Paragraph de ReportLab: traduce LaTeX, escapa XML,
+    envuelve símbolos Unicode en la fuente matemática (o los degrada a ASCII si no hay fuente).
+    """
+    t = format_math_for_document(text) if math else (text or "")
+    t = xml_escape(t)
+    if line_breaks:
+        t = t.replace("\r\n", "\n").replace("\n", "<br/>")
+    if not any(_needs_symbol_font(c) for c in t):
+        return t
+    font = _get_math_font()
+    out: List[str] = []
+    run: List[str] = []
+
+    def flush():
+        if run:
+            out.append(f"<font name='{font}'>{''.join(run)}</font>")
+            run.clear()
+
+    for c in t:
+        if _needs_symbol_font(c):
+            if font:
+                run.append(c)
+            else:
+                out.append(_ASCII_ALT.get(c, "?"))
+        else:
+            flush()
+            out.append(c)
+    flush()
+    return "".join(out)
+
+
+
+_jinja_env.filters["math"] = format_math_for_document
+_jinja_env.globals["stem_parts"] = stem_parts
+_jinja_env.globals["img_uri"] = image_data_uri
 
 # Detectar disponibilidad de WeasyPrint (requiere GTK3/Pango en el SO anfitrión)
 try:
@@ -313,17 +714,101 @@ def _render_exam_reportlab(case: ExamCase, config: ExamConfig) -> bytes:
     story.append(Spacer(1, 10))
 
     # --- LISTADO DE REACTIVOS ---
+    style_subitem = ParagraphStyle(
+        "ExamSubItem",
+        parent=style_option,
+        leftIndent=34,
+        firstLineIndent=-16,
+        spaceAfter=3,
+    )
+    style_equation = ParagraphStyle(
+        "ExamEquation",
+        parent=style_normal,
+        fontSize=11.5,
+        leading=16,
+        alignment=1,
+        textColor=slate_dark,
+    )
+    style_note = ParagraphStyle(
+        "ExamNote",
+        parent=style_small,
+        fontSize=9,
+        leading=12.5,
+        textColor=colors.HexColor("#334155"),
+    )
+
+    max_img_w = 120 * mm
+    max_img_h = 55 * mm
+
     for q in case.questions:
         q_flow = []
+        main_lines, sub_items = stem_parts(q)
+        stem_text = rl_markup("\n".join(main_lines), math=False)
         stem_markup = (
-            f"{q.number}. {xml_escape(q.stem)} "
+            f"{q.number}. {stem_text} "
             f"<font size='8' color='#64748B'>[{xml_escape(q.topic)}]</font>"
         )
         q_flow.append(Paragraph(stem_markup, style_stem))
 
+        # Ecuación destacada y centrada
+        equation = getattr(q, "equation_latex", None)
+        if equation and str(equation).strip():
+            eq_tbl = Table(
+                [[Paragraph(rl_markup(str(equation).strip()), style_equation)]],
+                colWidths=[usable_width * 0.8],
+                hAlign="CENTER",
+            )
+            eq_tbl.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, -1), bg_light),
+                        ("BOX", (0, 0), (-1, -1), 0.6, slate_border),
+                        ("TOPPADDING", (0, 0), (-1, -1), 5),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                    ]
+                )
+            )
+            q_flow.append(Spacer(1, 2))
+            q_flow.append(eq_tbl)
+            q_flow.append(Spacer(1, 5))
+
+        # Imagen / diagrama (Base64 en memoria)
+        img_data = load_image_bytes(getattr(q, "image_base64", None) or "")
+        if img_data:
+            raw_bytes, px_w, px_h = img_data
+            try:
+                ratio = min(max_img_w / px_w, max_img_h / px_h)
+                img_flow = RLImage(io.BytesIO(raw_bytes), width=px_w * ratio, height=px_h * ratio)
+                img_flow.hAlign = "CENTER"
+                q_flow.append(Spacer(1, 2))
+                q_flow.append(img_flow)
+                q_flow.append(Spacer(1, 4))
+            except Exception:
+                pass
+
+        # Nota / texto complementario / pie de figura
+        caption = getattr(q, "image_caption", None)
+        if caption and str(caption).strip():
+            note_tbl = Table(
+                [[Paragraph(rl_markup(str(caption).strip()), style_note)]],
+                colWidths=[usable_width - 0.6 * cm],
+                hAlign="CENTER",
+            )
+            note_tbl.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F1F5F9")),
+                        ("LINEBEFORE", (0, 0), (0, -1), 3, celeste),
+                        ("PADDING", (0, 0), (-1, -1), 6),
+                    ]
+                )
+            )
+            q_flow.append(note_tbl)
+            q_flow.append(Spacer(1, 5))
+
         if q.type == QuestionType.MULTIPLE_CHOICE:
             for opt in q.options:
-                opt_markup = f"<b>{opt.letter.lower()})</b> {xml_escape(opt.text)}"
+                opt_markup = f"<b>{opt.letter.lower()})</b> {rl_markup(opt.text)}"
                 q_flow.append(Paragraph(opt_markup, style_option))
         elif q.type == QuestionType.TRUE_FALSE:
             q_flow.append(
@@ -334,6 +819,10 @@ def _render_exam_reportlab(case: ExamCase, config: ExamConfig) -> bytes:
                 )
             )
         else:
+            # Incisos a), b), c): cada uno en su propio renglón con sangría
+            for label, body in sub_items:
+                label_html = f"<b>{xml_escape(label)}</b>&nbsp;&nbsp;" if label else ""
+                q_flow.append(Paragraph(f"{label_html}{rl_markup(body, math=False)}", style_subitem))
             for _ in range(q.open_lines):
                 q_flow.append(Spacer(1, 12))
                 q_flow.append(
@@ -347,9 +836,22 @@ def _render_exam_reportlab(case: ExamCase, config: ExamConfig) -> bytes:
 
         q_flow.append(Spacer(1, 8))
         story.append(KeepTogether(q_flow))
-
     doc.build(story, onFirstPage=draw_footer, onLaterPages=draw_footer)
     return buf.getvalue()
+
+
+def _key_cell_markup(q) -> str:
+    """Criterio de evaluación + incisos a resolver (solo preguntas abiertas) para la Hoja Maestra."""
+    markup = rl_markup(q.correct_text or "")
+    if q.type == QuestionType.OPEN_QUESTION:
+        _, sub_items = stem_parts(q)
+        if sub_items:
+            rows = "".join(
+                f"<br/><font size='8' color='#475569'><b>{xml_escape(lb)}</b> {rl_markup(bd, math=False)}</font>"
+                for lb, bd in sub_items
+            )
+            markup += f"<br/><font size='8' color='#475569'><i>Incisos a resolver:</i></font>{rows}"
+    return markup
 
 
 def _render_master_key_reportlab(cases: List[ExamCase], config: ExamConfig) -> bytes:
@@ -435,7 +937,7 @@ def _render_master_key_reportlab(cases: List[ExamCase], config: ExamConfig) -> b
                     Paragraph(xml_escape(q.topic), style_cell),
                     Paragraph(mod_label, style_cell),
                     Paragraph(f"<b>{xml_escape(q.correct_key)}</b>", style_cell),
-                    Paragraph(xml_escape(q.correct_text), style_cell),
+                    Paragraph(_key_cell_markup(q), style_cell),
                 ]
             )
 
@@ -502,3 +1004,6 @@ def render_master_key_pdf_bytes(cases: List[ExamCase], config: ExamConfig) -> by
             pass
     return _render_master_key_reportlab(cases, config)
 
+
+# Alias de compatibilidad con el nombre del motor nativo ReportLab
+_generate_exam_pdf_reportlab = _render_exam_reportlab
