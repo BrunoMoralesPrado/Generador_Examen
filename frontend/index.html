@@ -92,6 +92,45 @@
     input[type="range"] {
       accent-color: #009CDE;
     }
+    /* Modales */
+    .modal-backdrop {
+      background: rgba(0, 27, 46, 0.55);
+      backdrop-filter: blur(3px);
+    }
+    .rail-select {
+      background-color: rgba(255, 255, 255, 0.08);
+      color: #FFFFFF;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .rail-select option {
+      color: #0F172A;
+      background: #FFFFFF;
+    }
+    /* Vista previa matemática legible */
+    .math-render {
+      font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", "Times New Roman", Georgia, serif;
+      font-size: 1.05rem;
+      line-height: 1.9;
+      color: #0F172A;
+    }
+    .math-render sup, .math-render sub { font-size: 0.7em; }
+    .mfrac {
+      display: inline-flex;
+      flex-direction: column;
+      vertical-align: middle;
+      text-align: center;
+      margin: 0 0.15em;
+      font-size: 0.92em;
+      line-height: 1.25;
+    }
+    .mfrac > .mnum { border-bottom: 1px solid currentColor; padding: 0 0.25em; }
+    .mfrac > .mden { padding: 0 0.25em; }
+    .msqrt { border-top: 1px solid currentColor; padding: 0 0.12em; margin-left: 0.05em; }
+    .mroot { font-size: 0.6em; margin-right: -0.35em; vertical-align: 0.9em; }
+    .math-key {
+      min-width: 2.1rem;
+      font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif;
+    }
   </style>
 </head>
 <body class="min-h-screen font-sans selection:bg-buap-celeste/20 selection:text-buap-navy">
@@ -242,25 +281,61 @@
           </div>
 
           <div class="text-[11px] text-sky-200/70 leading-relaxed pt-1 border-t border-white/10">
+            <span v-if="activeLibraryName">Abierto: <strong class="text-white">{{ activeLibraryName }}</strong>. </span>
             Tus preguntas se quedan guardadas en este navegador ({{ storageSizeKb }} KB). Si recargas la página no pierdes nada.
           </div>
 
-          <div class="flex gap-2 pt-1">
+          <!-- Probar ejemplo de una materia -->
+          <div class="space-y-1.5 pt-1">
+            <label for="railSampleSelect" class="block text-[11px] text-sky-200/80 font-medium">Probar ejemplo de...</label>
+            <div class="relative">
+              <select
+                id="railSampleSelect"
+                v-model="railSampleChoice"
+                @change="onRailSampleChosen"
+                :disabled="isLoading"
+                class="rail-select w-full appearance-none rounded-lg pl-3 pr-8 py-2 text-[12px] font-semibold focus:outline-none focus:border-buap-celeste"
+              >
+                <option value="" disabled>Elige una materia</option>
+                <option v-for="s in sampleSubjects" :key="s.id" :value="s.id">{{ s.name }}</option>
+              </select>
+              <svg class="w-3.5 h-3.5 absolute right-2.5 top-2.5 pointer-events-none text-sky-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
             <button
-              @click="loadDemoBank(false)"
-              :disabled="isLoading"
-              class="flex-1 py-2 px-2.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-semibold transition text-center"
+              @click="clearQuestionsOnly"
+              :disabled="questions.length === 0"
+              class="py-2 px-2.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-semibold transition inline-flex items-center justify-center gap-1.5 disabled:opacity-40"
+              title="Borra todas las preguntas pero conserva el encabezado"
             >
-              Cargar ejemplo BUAP
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              Vaciar preguntas
             </button>
             <button
-              @click="resetAllState"
-              class="py-2 px-2.5 rounded-lg bg-white/5 hover:bg-rose-500/30 text-sky-200 hover:text-white text-[11px] font-medium transition"
-              title="Restaurar ejemplo original"
+              @click="startFromScratch"
+              class="py-2 px-2.5 rounded-lg bg-white/10 hover:bg-white/15 text-white text-[11px] font-semibold transition inline-flex items-center justify-center gap-1.5"
+              title="Sin preguntas y con el encabezado en blanco"
             >
-              Reiniciar
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+              Nuevo desde cero
             </button>
           </div>
+          <p class="text-[10.5px] text-sky-200/60 leading-snug">
+            «Vaciar» quita las preguntas y deja tu encabezado. «Nuevo desde cero» borra todo.
+          </p>
+
+          <button
+            @click="openLibrary"
+            class="w-full py-2.5 px-3 rounded-lg bg-buap-celeste/90 hover:bg-buap-celeste text-white text-[12px] font-bold transition inline-flex items-center justify-between gap-2"
+          >
+            <span class="inline-flex items-center gap-2">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              Mis exámenes guardados
+            </span>
+            <span class="font-mono text-[11px] bg-white/20 rounded px-1.5 tabular-nums">{{ savedExams.length }}</span>
+          </button>
         </div>
       </div>
 
@@ -293,6 +368,16 @@
 
         <!-- Un solo botón protagonista por etapa -->
         <div class="flex items-center gap-2.5">
+          <button
+            @click="openLibrary"
+            class="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:border-buap-celeste hover:text-buap-navy text-xs font-semibold text-slate-700 transition inline-flex items-center gap-1.5"
+            title="Guarda, abre o duplica tus exámenes"
+          >
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            <span class="hidden sm:inline">Mis exámenes guardados</span>
+            <span class="font-mono text-[11px] bg-slate-100 rounded px-1.5 tabular-nums">{{ savedExams.length }}</span>
+          </button>
+
           <button
             v-if="currentStep > 1"
             @click="currentStep = currentStep - 1"
@@ -415,30 +500,38 @@
                 </div>
               </div>
 
-              <!-- Descarga de Plantillas de Ejemplo (5 cols) -->
-              <div class="xl:col-span-5 flex flex-col justify-between gap-2 pl-0 xl:pl-3 xl:border-l border-slate-200/80">
+              <!-- Descarga de Plantillas (5 cols): Word y Excel primero -->
+              <div class="xl:col-span-5 flex flex-col justify-between gap-2.5 pl-0 xl:pl-3 xl:border-l border-slate-200/80">
                 <div class="text-xs font-semibold text-slate-700">
                   ¿Aún no tienes tu archivo? Descarga una plantilla lista para llenar:
                 </div>
-                <div class="flex flex-wrap gap-1.5">
+                <div class="grid grid-cols-2 gap-2">
                   <a
-                    v-for="tpl in [
-                      { fmt: 'xlsx', label: 'Plantilla Excel' },
-                      { fmt: 'docx', label: 'Plantilla Word' },
-                      { fmt: 'csv', label: 'CSV' },
-                      { fmt: 'txt', label: 'Texto (.txt)' }
-                    ]"
-                    :key="tpl.fmt"
-                    :href="'/api/templates/download/' + tpl.fmt"
-                    class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-buap-navy hover:text-white text-slate-700 text-xs font-semibold transition inline-flex items-center gap-1.5"
+                    href="/api/templates/download/docx"
+                    class="px-3 py-2 rounded-lg border border-buap-navy/20 bg-white hover:bg-buap-navy hover:text-white text-buap-navy text-xs font-bold transition inline-flex items-center gap-2"
                   >
-                    <svg class="w-3.5 h-3.5 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                      <polyline points="7 10 12 15 17 10"/>
-                      <line x1="12" y1="15" x2="12" y2="3"/>
-                    </svg>
-                    <span>{{ tpl.label }}</span>
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><polyline points="8 13 9.5 18 12 14 14.5 18 16 13"/></svg>
+                    <span class="leading-tight">Word (.docx)<span class="block text-[10px] font-semibold opacity-70">Recomendada</span></span>
                   </a>
+                  <a
+                    href="/api/templates/download/xlsx"
+                    class="px-3 py-2 rounded-lg border border-buap-navy/20 bg-white hover:bg-buap-navy hover:text-white text-buap-navy text-xs font-bold transition inline-flex items-center gap-2"
+                  >
+                    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+                    <span class="leading-tight">Excel (.xlsx)<span class="block text-[10px] font-semibold opacity-70">Una fila por pregunta</span></span>
+                  </a>
+                </div>
+                <button
+                  @click="openTemplateModal"
+                  class="btn-cta-navy w-full px-3 py-2 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-2"
+                >
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+                  Crear plantilla a mi medida
+                </button>
+                <div class="text-[11px] text-slate-500">
+                  Otros formatos:
+                  <a href="/api/templates/download/csv" class="underline hover:text-buap-navy">CSV</a> ·
+                  <a href="/api/templates/download/txt" class="underline hover:text-buap-navy">Texto (.txt)</a>
                 </div>
               </div>
             </div>
@@ -516,18 +609,55 @@
               </div>
             </div>
 
-            <!-- Estado Vacío -->
-            <div v-if="questions.length === 0" class="text-center py-16 px-4">
-              <p class="text-base font-bold text-slate-800">Todavía no hay preguntas cargadas</p>
-              <p class="text-xs text-slate-500 mt-1 mb-5">
-                Sube tu archivo arriba o prueba el generador con las 18 preguntas de ejemplo de la BUAP.
+            <!-- Estado Vacío: inicio limpio con ejemplos por materia -->
+            <div v-if="questions.length === 0" class="py-12 px-5 sm:px-8">
+              <div class="max-w-3xl mx-auto text-center">
+                <p class="text-base font-bold text-slate-800">Todavía no hay preguntas</p>
+                <p class="text-xs text-slate-500 mt-1">
+                  Sube tu archivo, escribe tu primera pregunta o prueba con un examen de ejemplo de tu área.
+                </p>
+              </div>
+
+              <div class="max-w-3xl mx-auto mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                <button
+                  v-for="s in sampleSubjects"
+                  :key="s.id"
+                  @click="loadSampleBank(s.id)"
+                  :disabled="isLoading"
+                  class="text-left p-3.5 rounded-xl border border-slate-200 bg-white hover:border-buap-celeste hover:bg-buap-light/30 transition group disabled:opacity-50"
+                >
+                  <div class="flex items-center gap-2.5">
+                    <span class="w-8 h-8 rounded-lg bg-buap-light text-buap-navy flex items-center justify-center shrink-0 group-hover:bg-buap-navy group-hover:text-white transition">
+                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" v-html="s.icon"></svg>
+                    </span>
+                    <div class="min-w-0">
+                      <div class="text-xs font-bold text-slate-900 truncate">{{ s.name }}</div>
+                      <div class="text-[11px] text-slate-500 truncate">
+                        {{ s.question_count ? s.question_count + ' preguntas de ejemplo' : 'Examen de ejemplo' }}
+                      </div>
+                    </div>
+                  </div>
+                </button>
+                <button
+                  @click="addNewQuestion"
+                  class="text-left p-3.5 rounded-xl border border-dashed border-buap-celeste/60 bg-buap-light/20 hover:bg-buap-light/50 transition"
+                >
+                  <div class="flex items-center gap-2.5">
+                    <span class="w-8 h-8 rounded-lg bg-buap-celeste text-white flex items-center justify-center shrink-0">
+                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    </span>
+                    <div>
+                      <div class="text-xs font-bold text-slate-900">Escribir mi primera pregunta</div>
+                      <div class="text-[11px] text-slate-500">Empieza con tus propias preguntas</div>
+                    </div>
+                  </div>
+                </button>
+              </div>
+
+              <p v-if="savedExams.length" class="text-center text-xs text-slate-500 mt-5">
+                Tienes {{ savedExams.length }} {{ savedExams.length === 1 ? 'examen guardado' : 'exámenes guardados' }}.
+                <button @click="openLibrary" class="font-semibold text-buap-celeste underline">Abrir mis exámenes guardados</button>
               </p>
-              <button
-                @click="loadDemoBank(false)"
-                class="btn-cta-navy px-5 py-2.5 rounded-xl text-xs font-bold"
-              >
-                Cargar las 18 preguntas de ejemplo BUAP
-              </button>
             </div>
 
             <!-- Tarjetas de Preguntas Editables -->
@@ -572,27 +702,40 @@
                     </select>
                   </div>
 
-                  <button
-                    @click="removeQuestion(q.id)"
-                    class="text-xs text-slate-400 hover:text-rose-600 font-medium px-2 py-1 rounded transition inline-flex items-center gap-1"
-                  >
-                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                      <polyline points="3 6 5 6 21 6"/>
-                      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
-                    </svg>
-                    <span>Quitar pregunta</span>
-                  </button>
+                  <div class="flex items-center gap-1">
+                    <button
+                      @click="openEditQuestion(q.id)"
+                      class="text-xs text-buap-navy hover:bg-buap-light font-semibold px-2 py-1 rounded transition inline-flex items-center gap-1"
+                      title="Agregar imagen, fórmula, texto de apoyo o incisos"
+                    >
+                      <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                      <span>Editar a detalle</span>
+                    </button>
+                    <button
+                      @click="removeQuestion(q.id)"
+                      class="text-xs text-slate-400 hover:text-rose-600 font-medium px-2 py-1 rounded transition inline-flex items-center gap-1"
+                    >
+                      <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="3 6 5 6 21 6"/>
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                      </svg>
+                      <span>Quitar pregunta</span>
+                    </button>
+                  </div>
                 </div>
 
-                <!-- Enunciado Editable -->
+                <!-- Enunciado Editable (respeta saltos de línea) -->
                 <div>
                   <textarea
                     v-model="q.stem"
-                    rows="2"
+                    :rows="Math.min(8, Math.max(2, (q.stem || '').split('\n').length))"
                     class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-900 focus:outline-none focus:border-buap-celeste transition leading-relaxed"
                     placeholder="Escribe aquí la pregunta..."
                   ></textarea>
                 </div>
+
+                <!-- Fórmula, imagen, texto de apoyo e incisos -->
+                <question-extras :q="q" variant="card"></question-extras>
 
                 <!-- Opciones si es Opción Múltiple -->
                 <div v-if="q.type === 'multiple_choice'" class="space-y-2">
@@ -673,28 +816,80 @@
                 </div>
 
                 <!-- Si es Pregunta Abierta -->
-                <div v-else class="grid grid-cols-1 md:grid-cols-4 gap-3 pt-1">
-                  <div class="md:col-span-3">
-                    <label class="block text-xs text-slate-500 mb-1">
-                      Qué debe responder el alumno (solo aparece en tu hoja de respuestas):
-                    </label>
-                    <input
-                      v-model="q.correct_answer"
-                      type="text"
-                      class="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-buap-celeste"
-                    />
+                <div v-else class="space-y-3 pt-1">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs text-slate-500">
+                      ¿Lleva varios incisos por resolver (a, b, c), diagrama o ecuación?
+                    </span>
+                    <div class="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        @click="addSubItemInline(q)"
+                        class="text-xs px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 font-semibold"
+                      >
+                        + Agregar inciso {{ subLetter((q.sub_items || []).length) }})
+                      </button>
+                      <button
+                        type="button"
+                        @click="splitSubItemsOnQuestion(q)"
+                        class="text-xs px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-medium"
+                      >
+                        Separar a), b), c) del enunciado
+                      </button>
+                      <button
+                        type="button"
+                        @click="openEditQuestion(q.id)"
+                        class="text-xs px-2.5 py-1 rounded-lg border border-buap-celeste/40 bg-buap-light/40 hover:bg-buap-light text-buap-navy font-semibold"
+                      >
+                        Imagen o fórmula...
+                      </button>
+                    </div>
                   </div>
-                  <div>
-                    <label class="block text-xs text-slate-500 mb-1">
-                      Renglones para escribir:
-                    </label>
-                    <input
-                      v-model.number="q.open_lines"
-                      type="number"
-                      min="1"
-                      max="15"
-                      class="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-mono font-bold tabular-nums"
-                    />
+
+                  <!-- Edición directa de sub_items si existen -->
+                  <div v-if="q.sub_items && q.sub_items.length" class="space-y-1.5 pl-2 border-l-2 border-amber-300">
+                    <div v-for="(sub, sIdx) in q.sub_items" :key="sIdx" class="flex items-center gap-2">
+                      <span class="w-6 text-xs font-mono font-bold text-amber-900 text-right shrink-0">{{ subLetter(sIdx) }})</span>
+                      <input
+                        v-model="q.sub_items[sIdx]"
+                        type="text"
+                        class="flex-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-buap-celeste"
+                        :placeholder="subLetter(sIdx) + ') Qué debe hacer el alumno en este inciso'"
+                      />
+                      <button
+                        type="button"
+                        @click="q.sub_items.splice(sIdx, 1)"
+                        class="text-xs text-slate-400 hover:text-rose-600 px-1.5 py-0.5"
+                        title="Quitar inciso"
+                      >
+                        Quitar
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                    <div class="md:col-span-3">
+                      <label class="block text-xs text-slate-500 mb-1">
+                        Qué debe responder el alumno (solo aparece en tu hoja de respuestas):
+                      </label>
+                      <input
+                        v-model="q.correct_answer"
+                        type="text"
+                        class="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:border-buap-celeste"
+                      />
+                    </div>
+                    <div>
+                      <label class="block text-xs text-slate-500 mb-1">
+                        Renglones para escribir:
+                      </label>
+                      <input
+                        v-model.number="q.open_lines"
+                        type="number"
+                        min="1"
+                        max="15"
+                        class="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-mono font-bold tabular-nums"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
@@ -803,7 +998,7 @@
                   ¿Cuántas versiones diferentes necesitas?
                 </h3>
                 <p class="text-xs text-slate-500 mt-1">
-                  Puedes crear desde 1 examen único hasta 100 exámenes distintos (Caso #001, Caso #002...).
+                  De 1 a 30 versiones (Caso #001, Caso #002...). Con 30 cubres de sobra cualquier grupo.
                 </p>
 
                 <div class="mt-4 flex items-center gap-3">
@@ -811,21 +1006,22 @@
                     v-model.number="config.num_versions"
                     type="range"
                     min="1"
-                    max="100"
+                    :max="MAX_VERSIONS"
                     class="flex-1"
                   />
                   <input
                     v-model.number="config.num_versions"
+                    @blur="clampVersions"
                     type="number"
                     min="1"
-                    max="100"
+                    :max="MAX_VERSIONS"
                     class="w-20 px-2.5 py-1.5 rounded-xl border border-slate-200 text-center font-mono font-extrabold text-buap-navy text-base tabular-nums"
                   />
                 </div>
 
                 <div class="flex flex-wrap gap-1.5 mt-3">
                   <button
-                    v-for="preset in [1, 2, 4, 10, 25, 50]"
+                    v-for="preset in [1, 2, 4, 6, 10, 20, 30]"
                     :key="preset"
                     @click="config.num_versions = preset"
                     class="px-3 py-1 rounded-lg text-xs font-semibold border transition tabular-nums"
@@ -870,6 +1066,45 @@
                     </div>
                   </div>
                 </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Hoja de Vista Previa en Vivo (paper-sheet) también disponible en el Paso 2 -->
+          <div class="paper-sheet rounded-2xl p-6 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+              <div>
+                <h4 class="text-sm font-bold text-slate-900">Hoja de vista previa en vivo</h4>
+                <p class="text-xs text-slate-500">Muestra de cómo se verán tus preguntas seleccionadas, fórmulas, imágenes e incisos en el examen impreso.</p>
+              </div>
+              <span class="text-xs font-mono font-bold text-buap-navy bg-buap-light px-2.5 py-1 rounded-lg tabular-nums">
+                Caso #001 · {{ totalSelectedQuestions }} preguntas
+              </span>
+            </div>
+
+            <div class="space-y-4">
+              <div
+                v-for="(q, previewIdx) in previewQuestions"
+                :key="'s2-' + q.id"
+                class="text-xs space-y-1.5"
+              >
+                <div class="font-bold text-slate-900 whitespace-pre-line">{{ previewIdx + 1 }}. {{ q.stem }} <span class="text-[11px] font-normal text-slate-400 ml-1">[{{ q.topic }}]</span></div>
+
+                <question-extras :q="q" variant="paper"></question-extras>
+
+                <div v-if="q.type === 'multiple_choice'" class="pl-4 space-y-1 text-slate-700">
+                  <div v-for="(opt, oIdx) in q.options" :key="oIdx">
+                    <strong>{{ optionLetters[oIdx].toLowerCase() }})</strong> {{ opt }}
+                  </div>
+                </div>
+
+                <div v-else-if="q.type === 'true_false'" class="pl-4 text-slate-700">
+                  ( &nbsp;&nbsp;&nbsp; ) <strong>Verdadero</strong> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ( &nbsp;&nbsp;&nbsp; ) <strong>Falso</strong>
+                </div>
+
+                <div v-else-if="!(q.sub_items && q.sub_items.filter(s => s && s.trim()).length)" class="pl-4 space-y-2 pt-1">
+                  <div v-for="n in Math.min(q.open_lines || 3, 3)" :key="n" class="border-b border-dotted border-slate-400 h-3"></div>
+                </div>
               </div>
             </div>
           </div>
@@ -1125,14 +1360,13 @@
               <!-- Muestra en Vivo de las Primeras 3 Preguntas del Examen -->
               <div class="space-y-4 pt-1">
                 <div
-                  v-for="(q, previewIdx) in questions.slice(0, 3)"
+                  v-for="(q, previewIdx) in previewQuestions"
                   :key="q.id"
                   class="text-xs space-y-1.5"
                 >
-                  <div class="font-bold text-slate-900">
-                    {{ previewIdx + 1 }}. {{ q.stem }}
-                    <span class="text-[11px] font-normal text-slate-400 ml-1">[{{ q.topic }}]</span>
-                  </div>
+                  <div class="font-bold text-slate-900 whitespace-pre-line">{{ previewIdx + 1 }}. {{ q.stem }} <span class="text-[11px] font-normal text-slate-400 ml-1">[{{ q.topic }}]</span></div>
+
+                  <question-extras :q="q" variant="paper"></question-extras>
 
                   <div v-if="q.type === 'multiple_choice'" class="pl-4 space-y-1 text-slate-700">
                     <div v-for="(opt, oIdx) in q.options" :key="oIdx">
@@ -1144,9 +1378,13 @@
                     ( &nbsp;&nbsp;&nbsp; ) <strong>Verdadero</strong> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ( &nbsp;&nbsp;&nbsp; ) <strong>Falso</strong>
                   </div>
 
-                  <div v-else class="pl-4 space-y-2 pt-1">
+                  <div v-else-if="!(q.sub_items && q.sub_items.filter(s => s && s.trim()).length)" class="pl-4 space-y-2 pt-1">
                     <div v-for="n in Math.min(q.open_lines || 3, 3)" :key="n" class="border-b border-dotted border-slate-400 h-3"></div>
                   </div>
+                </div>
+
+                <div v-if="questions.length === 0" class="text-center py-6 text-xs text-slate-400">
+                  Aquí verás tus preguntas en cuanto agregues la primera.
                 </div>
 
                 <div v-if="questions.length > 3" class="text-center pt-2 border-t border-dashed border-slate-200 text-[11px] text-slate-400 font-mono">
@@ -1160,14 +1398,653 @@
 
       </main>
     </div>
+
+    <!-- ======================================================================= -->
+    <!-- MODAL: CREAR / EDITAR PREGUNTA (questionModal)                          -->
+    <!-- ======================================================================= -->
+    <div
+      v-if="questionModal.open"
+      id="questionModal"
+      class="fixed inset-0 z-50 modal-backdrop flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto"
+      @click.self="closeQuestionModal"
+      @keydown.esc="closeQuestionModal"
+    >
+      <div class="bg-white rounded-2xl w-full max-w-3xl shadow-2xl border border-slate-200 my-4 flex flex-col max-h-[94vh]">
+        <!-- Cabecera -->
+        <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+          <div>
+            <div class="text-[11px] font-mono uppercase tracking-[0.12em] text-buap-celeste font-semibold">
+              {{ questionModal.mode === 'create' ? 'Pregunta nueva' : 'Editar pregunta' }}
+            </div>
+            <h3 class="text-base font-extrabold text-slate-900">Escribe la pregunta y agrega lo que necesite</h3>
+          </div>
+          <button @click="closeQuestionModal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center" title="Cerrar">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+
+        <!-- Cuerpo -->
+        <div class="px-6 py-5 space-y-6 overflow-y-auto">
+          <!-- Tema, tipo y puntos -->
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div class="sm:col-span-5">
+              <label class="block text-[11px] font-medium text-slate-500 mb-1">Tema</label>
+              <input v-model="draft.topic" type="text" list="topicSuggestions" placeholder="Ej. Estequiometría" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-buap-celeste" />
+              <datalist id="topicSuggestions">
+                <option v-for="(c, tName) in topicsMap" :key="tName" :value="tName"></option>
+              </datalist>
+            </div>
+            <div class="sm:col-span-5">
+              <label class="block text-[11px] font-medium text-slate-500 mb-1">Tipo de pregunta</label>
+              <select v-model="draft.type" @change="onQuestionTypeChanged(draft)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white focus:outline-none focus:border-buap-celeste">
+                <option value="multiple_choice">Opción múltiple</option>
+                <option value="true_false">Verdadero o falso</option>
+                <option value="open_question">Pregunta abierta</option>
+              </select>
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] font-medium text-slate-500 mb-1">Puntos</label>
+              <input v-model.number="draft.points" type="number" min="0" step="0.5" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono font-bold tabular-nums focus:outline-none focus:border-buap-celeste" />
+            </div>
+          </div>
+
+          <!-- Enunciado -->
+          <div>
+            <label class="block text-xs font-bold text-slate-800 mb-1">Pregunta</label>
+            <textarea
+              ref="stemInputEl"
+              v-model="draft.stem"
+              @focus="mathTarget = 'stem'"
+              rows="4"
+              placeholder="Escribe la pregunta. Puedes usar Enter para separar renglones."
+              class="w-full px-3.5 py-2.5 rounded-xl border text-sm text-slate-900 focus:outline-none transition leading-relaxed"
+              :class="mathTarget === 'stem' ? 'border-buap-celeste ring-1 ring-buap-celeste/30' : 'border-slate-200'"
+            ></textarea>
+          </div>
+
+          <!-- Respuesta según tipo -->
+          <div v-if="draft.type === 'multiple_choice'" class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-slate-500">Toca la letra de la <strong>respuesta correcta</strong>:</span>
+              <div class="flex gap-1.5">
+                <button v-if="draft.options.length < 5" @click="addOption(draft)" class="text-xs px-2.5 py-0.5 rounded-md border border-slate-200 hover:bg-slate-100 text-slate-700 font-medium">+ Agregar inciso</button>
+                <button v-if="draft.options.length > 2" @click="removeLastOption(draft)" class="text-xs px-2.5 py-0.5 rounded-md border border-slate-200 hover:bg-slate-100 text-slate-700 font-medium">- Quitar último</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+              <div
+                v-for="(optText, optIdx) in draft.options"
+                :key="optIdx"
+                class="flex items-center gap-2 p-1.5 rounded-xl border transition"
+                :class="draft.correct_answer === optionLetters[optIdx] ? 'border-buap-celeste bg-buap-light/50 ring-1 ring-buap-celeste/40' : 'border-slate-200 bg-white'"
+              >
+                <button type="button" @click="draft.correct_answer = optionLetters[optIdx]" class="w-7 h-7 rounded-lg font-mono font-bold text-xs flex items-center justify-center shrink-0 transition" :class="draft.correct_answer === optionLetters[optIdx] ? 'bg-buap-navy text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'">
+                  {{ optionLetters[optIdx] }}
+                </button>
+                <input v-model="draft.options[optIdx]" type="text" class="flex-1 text-xs bg-transparent focus:outline-none px-1 text-slate-800 font-medium" :placeholder="'Inciso ' + optionLetters[optIdx]" />
+              </div>
+            </div>
+          </div>
+
+          <div v-else-if="draft.type === 'true_false'" class="flex items-center gap-2.5">
+            <span class="text-xs text-slate-500">Respuesta correcta:</span>
+            <button v-for="tf in ['Verdadero', 'Falso']" :key="tf" type="button" @click="draft.correct_answer = tf" class="px-3.5 py-1.5 rounded-lg text-xs font-bold border transition" :class="draft.correct_answer === tf ? 'bg-buap-navy text-white border-buap-navy' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'">
+              {{ tf }}
+            </button>
+          </div>
+
+          <div v-else class="space-y-4">
+            <!-- Incisos a resolver (sub_items) -->
+            <div class="rounded-xl border border-amber-200 bg-amber-50/50 p-4 space-y-3">
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div class="text-xs font-bold text-amber-950">Reactivos o incisos a resolver dentro de esta pregunta (ej. a, b, c)</div>
+                  <div class="text-[11px] text-amber-900/75 mt-0.5">Cada inciso sale en su propio renglón en el examen.</div>
+                </div>
+                <button
+                  type="button"
+                  @click="splitSubItemsFromStem"
+                  class="text-[11px] px-2.5 py-1 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-950 font-semibold inline-flex items-center gap-1.5"
+                  title="Busca a), b), c) dentro del enunciado y los pasa a esta lista"
+                >
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                  Separar a), b), c) del enunciado
+                </button>
+              </div>
+
+              <div v-if="draft.sub_items.length" class="space-y-2">
+                <div v-for="(sub, sIdx) in draft.sub_items" :key="sIdx" class="flex items-start gap-2">
+                  <span class="w-7 h-8 rounded-lg bg-white border border-amber-200 text-amber-950 font-mono font-bold text-xs flex items-center justify-center shrink-0">{{ subLetter(sIdx) }})</span>
+                  <textarea
+                    v-model="draft.sub_items[sIdx]"
+                    rows="1"
+                    class="flex-1 px-3 py-1.5 rounded-lg border border-amber-200 bg-white text-xs text-slate-900 focus:outline-none focus:border-amber-400 leading-relaxed"
+                    :placeholder="subLetter(sIdx) + ') Escribe lo que debe resolver el alumno'"
+                  ></textarea>
+                  <button type="button" @click="draft.sub_items.splice(sIdx, 1)" class="w-8 h-8 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-white flex items-center justify-center shrink-0" title="Quitar este inciso">
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                  </button>
+                </div>
+              </div>
+              <p v-else class="text-[11px] text-amber-900/70">Esta pregunta todavía no tiene incisos. Son opcionales.</p>
+
+              <button type="button" @click="addSubItem" class="text-xs px-3 py-1.5 rounded-lg bg-amber-900 hover:bg-amber-950 text-white font-semibold inline-flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                Agregar inciso {{ subLetter(draft.sub_items.length) }})
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div class="md:col-span-3">
+                <label class="block text-[11px] font-medium text-slate-500 mb-1">Qué debe responder el alumno (solo sale en tu hoja de respuestas)</label>
+                <textarea v-model="draft.correct_answer" rows="2" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:border-buap-celeste"></textarea>
+              </div>
+              <div>
+                <label class="block text-[11px] font-medium text-slate-500 mb-1">Renglones para escribir</label>
+                <input v-model.number="draft.open_lines" type="number" min="1" max="15" class="w-full px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-mono font-bold tabular-nums" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Ecuación o fórmula destacada -->
+          <div class="rounded-xl border border-slate-200 p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-bold text-slate-800">Ecuación o fórmula destacada (opcional)</div>
+                <div class="text-[11px] text-slate-500">Toca un símbolo para insertarlo donde está el cursor.</div>
+              </div>
+              <div class="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-[11px] font-semibold">
+                <span class="px-2 py-1 text-slate-500">Insertar en:</span>
+                <button type="button" @mousedown.prevent @click="mathTarget = 'equation'" class="px-2.5 py-1 rounded-md transition" :class="mathTarget === 'equation' ? 'bg-buap-navy text-white' : 'text-slate-600 hover:bg-white'">Fórmula</button>
+                <button type="button" @mousedown.prevent @click="mathTarget = 'stem'" class="px-2.5 py-1 rounded-md transition" :class="mathTarget === 'stem' ? 'bg-buap-navy text-white' : 'text-slate-600 hover:bg-white'">Pregunta</button>
+              </div>
+            </div>
+
+            <!-- Barra de símbolos matemáticos -->
+            <div class="space-y-2">
+              <div v-for="group in mathToolbar" :key="group.title" class="flex flex-wrap items-center gap-1">
+                <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold w-20 shrink-0">{{ group.title }}</span>
+                <button
+                  v-for="sym in group.items"
+                  :key="sym.title"
+                  type="button"
+                  @mousedown.prevent
+                  @click="insertMath(sym)"
+                  :title="sym.title"
+                  class="math-key h-8 px-2 rounded-md border border-slate-200 bg-white hover:border-buap-celeste hover:bg-buap-light/40 text-sm text-slate-800 transition"
+                >{{ sym.label }}</button>
+              </div>
+            </div>
+
+            <textarea
+              ref="eqInputEl"
+              v-model="draft.equation_latex"
+              @focus="mathTarget = 'equation'"
+              rows="2"
+              placeholder="Ej. x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}   o   F = m·a"
+              class="w-full px-3 py-2 rounded-lg border text-xs font-mono text-slate-800 focus:outline-none transition"
+              :class="mathTarget === 'equation' ? 'border-buap-celeste ring-1 ring-buap-celeste/30' : 'border-slate-200'"
+            ></textarea>
+
+            <div class="rounded-lg bg-slate-50 border border-dashed border-slate-300 px-4 py-3 min-h-[3rem] flex items-center justify-center">
+              <div v-if="(draft.equation_latex || '').trim()" class="math-render text-center" v-html="renderMath(draft.equation_latex)"></div>
+              <span v-else class="text-[11px] text-slate-400">Aquí verás cómo queda tu fórmula.</span>
+            </div>
+          </div>
+
+          <!-- Imagen o diagrama y texto de apoyo -->
+          <div class="rounded-xl border border-slate-200 p-4 space-y-3">
+            <div>
+              <div class="text-xs font-bold text-slate-800">Imagen o diagrama (opcional)</div>
+              <div class="text-[11px] text-slate-500">Gráficas, circuitos, diagramas de bloques o figuras. La reducimos para que pese poco.</div>
+            </div>
+
+            <div v-if="draft.image_base64" class="flex flex-col sm:flex-row items-start gap-3">
+              <img :src="draft.image_base64" alt="Imagen de la pregunta" class="max-h-48 max-w-full sm:max-w-xs rounded-lg border border-slate-200 bg-white object-contain" />
+              <div class="flex sm:flex-col gap-2">
+                <button type="button" @click="$refs.questionImageInput.click()" class="text-xs px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold text-slate-700">Cambiar imagen</button>
+                <button type="button" @click="draft.image_base64 = null" class="text-xs px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold">Quitar imagen</button>
+              </div>
+            </div>
+            <button
+              v-else
+              type="button"
+              @click="$refs.questionImageInput.click()"
+              class="w-full border-2 border-dashed border-slate-300 hover:border-buap-celeste rounded-xl py-5 text-xs text-slate-600 hover:text-buap-navy font-semibold inline-flex items-center justify-center gap-2 transition"
+            >
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              Subir imagen (PNG o JPG)
+            </button>
+            <input ref="questionImageInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" @change="handleQuestionImage" />
+
+            <div>
+              <label class="block text-xs font-bold text-slate-800 mb-1">Texto de apoyo, lectura o pie de figura (opcional)</label>
+              <textarea
+                v-model="draft.image_caption"
+                rows="3"
+                placeholder="Ej. Figura 1. Diagrama de bloques del sistema.  O una lectura breve que el alumno debe leer antes de responder."
+                class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-buap-celeste leading-relaxed"
+              ></textarea>
+            </div>
+          </div>
+
+          <!-- Vista previa de la pregunta -->
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
+            <div class="text-[11px] font-semibold text-slate-500">Así se verá en el examen</div>
+            <div class="bg-white rounded-lg border border-slate-200 p-4 text-xs space-y-1.5">
+              <div class="font-bold text-slate-900 whitespace-pre-line">1. {{ draft.stem || 'Tu pregunta aparecerá aquí.' }}</div>
+              <question-extras :q="draft" variant="paper"></question-extras>
+              <div v-if="draft.type === 'multiple_choice'" class="pl-4 space-y-0.5 text-slate-700">
+                <div v-for="(opt, oIdx) in draft.options" :key="oIdx"><strong>{{ optionLetters[oIdx].toLowerCase() }})</strong> {{ opt }}</div>
+              </div>
+              <div v-else-if="draft.type === 'true_false'" class="pl-4 text-slate-700">( &nbsp;&nbsp; ) <strong>Verdadero</strong> &nbsp;&nbsp;&nbsp; ( &nbsp;&nbsp; ) <strong>Falso</strong></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pie -->
+        <div class="px-6 py-4 border-t border-slate-100 flex items-center justify-end gap-2.5 bg-slate-50/60 rounded-b-2xl">
+          <button @click="closeQuestionModal" class="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">Cancelar</button>
+          <button @click="saveQuestionDraft" class="btn-cta-navy px-5 py-2 rounded-xl text-xs font-bold">
+            {{ questionModal.mode === 'create' ? 'Agregar pregunta' : 'Guardar cambios' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- MODAL: CREAR PLANTILLA A MI MEDIDA                                      -->
+    <!-- ======================================================================= -->
+    <div
+      v-if="templateModalOpen"
+      id="templateModal"
+      class="fixed inset-0 z-50 modal-backdrop flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto"
+      @click.self="templateModalOpen = false"
+    >
+      <div class="bg-white rounded-2xl w-full max-w-xl shadow-2xl border border-slate-200 my-4">
+        <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+          <div>
+            <div class="text-[11px] font-mono uppercase tracking-[0.12em] text-buap-celeste font-semibold">Plantilla para llenar</div>
+            <h3 class="text-base font-extrabold text-slate-900">Crear plantilla a mi medida</h3>
+          </div>
+          <button @click="templateModalOpen = false" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center" title="Cerrar">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+
+        <div class="px-6 py-5 space-y-5">
+          <!-- Formato -->
+          <div class="space-y-2">
+            <div class="text-xs font-bold text-slate-800">¿En qué programa la quieres llenar?</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label class="p-3.5 rounded-xl border cursor-pointer transition" :class="templateForm.fmt === 'docx' ? 'border-buap-navy bg-buap-light/40 ring-1 ring-buap-navy' : 'border-slate-200 hover:border-slate-300'">
+                <input type="radio" value="docx" v-model="templateForm.fmt" class="sr-only" />
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-slate-900">Word (.docx)</span>
+                  <span class="text-[10px] font-bold uppercase tracking-wide bg-buap-celeste text-white rounded px-1.5 py-0.5">Recomendado</span>
+                </div>
+                <div class="text-[11px] text-slate-500 mt-1">Tabla visual: cada pregunta en su fila, puedes dar Enter sin que se mueva nada.</div>
+              </label>
+              <label class="p-3.5 rounded-xl border cursor-pointer transition" :class="templateForm.fmt === 'xlsx' ? 'border-buap-navy bg-buap-light/40 ring-1 ring-buap-navy' : 'border-slate-200 hover:border-slate-300'">
+                <input type="radio" value="xlsx" v-model="templateForm.fmt" class="sr-only" />
+                <span class="text-xs font-bold text-slate-900">Excel (.xlsx)</span>
+                <div class="text-[11px] text-slate-500 mt-1">Una fila por pregunta y una columna para cada dato.</div>
+              </label>
+            </div>
+          </div>
+
+          <!-- Cantidades -->
+          <div class="space-y-2">
+            <div class="text-xs font-bold text-slate-800">¿Cuántas preguntas de cada tipo?</div>
+            <div class="grid grid-cols-3 gap-2.5">
+              <div>
+                <label class="block text-[11px] font-medium text-slate-500 mb-1">Opción múltiple</label>
+                <input v-model.number="templateForm.mc_count" type="number" min="0" max="100" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono font-bold tabular-nums text-center focus:outline-none focus:border-buap-celeste" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-medium text-slate-500 mb-1">Verdadero o falso</label>
+                <input v-model.number="templateForm.tf_count" type="number" min="0" max="100" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono font-bold tabular-nums text-center focus:outline-none focus:border-buap-celeste" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-medium text-slate-500 mb-1">Abiertas</label>
+                <input v-model.number="templateForm.open_count" type="number" min="0" max="100" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono font-bold tabular-nums text-center focus:outline-none focus:border-buap-celeste" />
+              </div>
+            </div>
+            <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 cursor-pointer hover:border-buap-celeste transition" :class="templateForm.open_count > 0 ? '' : 'opacity-50'">
+              <input v-model="templateForm.include_sub_items" type="checkbox" class="h-4 w-4 rounded border-slate-300 text-buap-navy" :disabled="templateForm.open_count === 0" />
+              <span class="text-xs font-semibold text-slate-800">Incluir incisos a), b), c) por resolver en las abiertas</span>
+            </label>
+          </div>
+
+          <!-- Materia -->
+          <div>
+            <label class="block text-xs font-bold text-slate-800 mb-1">Nombre de tu materia</label>
+            <input v-model="templateForm.subject" type="text" placeholder="Ej. Química General" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold focus:outline-none focus:border-buap-celeste" />
+          </div>
+
+          <div class="rounded-xl bg-buap-light/50 border border-buap-celeste/30 px-4 py-3 text-[11.5px] text-slate-700 leading-relaxed flex gap-2.5">
+            <svg class="w-4 h-4 text-buap-celeste shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+            <p>
+              En la plantilla de Word cada pregunta viene en su propia fila de tabla, así que puedes usar saltos de línea sin que se desacomode.
+              Y si una pregunta lleva imagen o diagrama, sube primero tu plantilla aquí y agrégale la imagen con un clic desde el editor web.
+            </p>
+          </div>
+        </div>
+
+        <div class="px-6 py-4 border-t border-slate-100 flex items-center justify-between gap-2.5 bg-slate-50/60 rounded-b-2xl">
+          <span class="text-[11px] text-slate-500 font-mono tabular-nums">{{ templateTotal }} preguntas en total</span>
+          <div class="flex gap-2.5">
+            <button @click="templateModalOpen = false" class="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">Cancelar</button>
+            <a
+              :href="customTemplateUrl"
+              @click="onCustomTemplateDownload"
+              class="btn-cta-celeste px-5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2"
+              :class="templateTotal === 0 ? 'opacity-50 pointer-events-none' : ''"
+            >
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Descargar plantilla {{ templateForm.fmt === 'docx' ? 'Word' : 'Excel' }}
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- MODAL: MIS EXÁMENES GUARDADOS (biblioteca del profesor)                 -->
+    <!-- ======================================================================= -->
+    <div
+      v-if="libraryOpen"
+      id="libraryModal"
+      class="fixed inset-0 z-50 modal-backdrop flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto"
+      @click.self="libraryOpen = false"
+    >
+      <div class="bg-white rounded-2xl w-full max-w-3xl shadow-2xl border border-slate-200 my-4 flex flex-col max-h-[94vh]">
+        <div class="rail-pattern text-white px-6 py-5 rounded-t-2xl flex items-start justify-between gap-3">
+          <div>
+            <div class="text-[11px] font-mono uppercase tracking-[0.12em] text-buap-celeste font-semibold">Tu biblioteca</div>
+            <h3 class="text-lg font-extrabold">Mis exámenes guardados</h3>
+            <p class="text-xs text-sky-200/85 mt-0.5">Guarda cada examen completo y ábrelo cuando lo necesites, sin volver a subir tu plantilla.</p>
+          </div>
+          <button @click="libraryOpen = false" class="w-8 h-8 rounded-lg hover:bg-white/10 text-sky-100 flex items-center justify-center shrink-0" title="Cerrar">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+
+        <!-- Guardar el examen actual -->
+        <div class="px-6 py-4 border-b border-slate-100 bg-slate-50/60 space-y-2">
+          <label class="block text-xs font-bold text-slate-800">Nombre para guardar el examen que tienes abierto</label>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input v-model="libraryDraftName" type="text" placeholder="Ej. Química General — Primer parcial" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold focus:outline-none focus:border-buap-celeste" @keyup.enter="saveCurrentToLibrary" />
+            <button
+              @click="saveCurrentToLibrary"
+              :disabled="questions.length === 0"
+              class="btn-cta-navy px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+              Guardar este examen en mi biblioteca
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-500">
+            Se guardan las {{ questions.length }} preguntas (con imágenes, fórmulas e incisos), el encabezado y la configuración.
+          </p>
+        </div>
+
+        <!-- Lista -->
+        <div class="px-6 py-4 overflow-y-auto flex-1 space-y-2.5">
+          <div v-if="savedExams.length === 0" class="text-center py-10">
+            <p class="text-sm font-bold text-slate-800">Aún no tienes exámenes guardados</p>
+            <p class="text-xs text-slate-500 mt-1">Arma tu examen y guárdalo aquí para abrirlo otro día.</p>
+          </div>
+
+          <div
+            v-for="exam in sortedSavedExams"
+            :key="exam.id"
+            class="rounded-xl border p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 transition"
+            :class="exam.id === activeLibraryId ? 'border-buap-celeste bg-buap-light/30' : 'border-slate-200 hover:border-slate-300'"
+          >
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-bold text-slate-900 truncate">{{ exam.name }}</span>
+                <span v-if="exam.id === activeLibraryId" class="text-[10px] font-bold uppercase tracking-wide bg-buap-celeste text-white rounded px-1.5 py-0.5 shrink-0">Abierto</span>
+              </div>
+              <div class="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
+                {{ exam.subject || 'Sin materia' }} · {{ (exam.questions || []).length }} preguntas · {{ formatDate(exam.updated_at || exam.saved_at) }}
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-1.5 shrink-0">
+              <button @click="loadFromLibrary(exam.id)" class="px-3 py-1.5 rounded-lg bg-buap-navy hover:bg-buap-deep text-white text-[11px] font-bold transition">Abrir</button>
+              <button @click="updateLibraryEntry(exam.id)" :disabled="questions.length === 0" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:border-buap-celeste text-slate-700 text-[11px] font-semibold transition disabled:opacity-40" title="Reemplaza este guardado con lo que tienes abierto ahora">Actualizar con cambios actuales</button>
+              <button @click="duplicateLibraryEntry(exam.id)" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:border-buap-celeste text-slate-700 text-[11px] font-semibold transition">Duplicar</button>
+              <button @click="deleteLibraryEntry(exam.id)" class="px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-[11px] font-semibold transition">Eliminar</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Respaldo -->
+        <div class="px-6 py-4 border-t border-slate-100 bg-slate-50/60 rounded-b-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p class="text-[11px] text-slate-500 max-w-sm">
+            Se guardan solo en este navegador. Descarga un respaldo para pasarlos a otra computadora.
+          </p>
+          <div class="flex gap-2">
+            <button @click="exportLibrary" :disabled="savedExams.length === 0" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-buap-celeste text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-40">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Descargar respaldo (.json)
+            </button>
+            <button @click="$refs.libraryImportInput.click()" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-buap-celeste text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              Subir respaldo
+            </button>
+            <input ref="libraryImportInput" type="file" accept=".json,application/json" class="hidden" @change="importLibrary" />
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script>
-    const { createApp, ref, reactive, computed, watch, onMounted } = Vue;
+    const { createApp, ref, reactive, computed, watch, onMounted, nextTick } = Vue;
 
-    const STORAGE_KEY = 'buap_exam_generator_state_v1';
+    const STORAGE_KEY = 'buap_exam_generator_state_v2';
+    const SAVED_EXAMS_KEY = 'buap_saved_exams_library_v1';
+    const MAX_VERSIONS = 30;
 
-    createApp({
+    // -------------------------------------------------------------------------
+    // Conversor de LaTeX / fórmulas a notación matemática visual limpia y segura
+    // -------------------------------------------------------------------------
+    const LATEX_SYMBOLS = {
+      '\\alpha': 'α', '\\beta': 'β', '\\gamma': 'γ', '\\delta': 'δ', '\\epsilon': 'ε', '\\varepsilon': 'ε',
+      '\\zeta': 'ζ', '\\eta': 'η', '\\theta': 'θ', '\\iota': 'ι', '\\kappa': 'κ', '\\lambda': 'λ',
+      '\\mu': 'μ', '\\nu': 'ν', '\\xi': 'ξ', '\\pi': 'π', '\\rho': 'ρ', '\\sigma': 'σ',
+      '\\tau': 'τ', '\\upsilon': 'υ', '\\phi': 'φ', '\\varphi': 'φ', '\\chi': 'χ', '\\psi': 'ψ', '\\omega': 'ω',
+      '\\Gamma': 'Γ', '\\Delta': 'Δ', '\\Theta': 'Θ', '\\Lambda': 'Λ', '\\Xi': 'Ξ', '\\Pi': 'Π',
+      '\\Sigma': 'Σ', '\\Phi': 'Φ', '\\Psi': 'Ψ', '\\Omega': 'Ω',
+      '\\pm': '±', '\\mp': '∓', '\\times': '×', '\\div': '÷', '\\cdot': '·',
+      '\\leq': '≤', '\\le': '≤', '\\geq': '≥', '\\ge': '≥', '\\neq': '≠', '\\ne': '≠',
+      '\\approx': '≈', '\\equiv': '≡', '\\propto': '∝', '\\sim': '∼',
+      '\\rightarrow': '→', '\\to': '→', '\\leftarrow': '←', '\\leftrightarrow': '↔',
+      '\\Rightarrow': '⇒', '\\Leftarrow': '⇐', '\\Leftrightarrow': '⇔',
+      '\\infty': '∞', '\\partial': '∂', '\\nabla': '∇', '\\forall': '∀', '\\exists': '∃',
+      '\\in': '∈', '\\notin': '∉', '\\subset': '⊂', '\\subseteq': '⊆', '\\cup': '∪', '\\cap': '∩',
+      '\\emptyset': '∅', '\\degree': '°', '\\circ': '∘',
+      '\\int': '∫', '\\iint': '∬', '\\oint': '∮', '\\sum': '∑', '\\prod': '∏',
+      '\\sin': 'sen', '\\cos': 'cos', '\\tan': 'tan', '\\ln': 'ln', '\\log': 'log', '\\lim': 'lím'
+    };
+
+    const escapeHtml = (str) => String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+    const renderMath = (rawInput) => {
+      if (!rawInput || !String(rawInput).trim()) return '';
+      let s = escapeHtml(String(rawInput).trim())
+        .replace(/^\$\$?|\$\$?$/g, '')
+        .replace(/\\left\s*([(\[\{|])/g, '$1')
+        .replace(/\\right\s*([)\]\}|])/g, '$1')
+        .replace(/\\text\{([^{}]*)\}/g, '$1')
+        .replace(/\\mathrm\{([^{}]*)\}/g, '$1');
+
+      // Reemplazar comandos LaTeX largos primero
+      const keys = Object.keys(LATEX_SYMBOLS).sort((a, b) => b.length - a.length);
+      for (const k of keys) {
+        const pattern = new RegExp(k.replace(/\\/g, '\\\\') + '(?![a-zA-Z])', 'g');
+        s = s.replace(pattern, LATEX_SYMBOLS[k]);
+      }
+
+      // Fracciones \frac{a}{b} (hasta 3 niveles de anidación)
+      for (let i = 0; i < 3; i++) {
+        s = s.replace(/\\d?frac\{([^{}]*)\}\{([^{}]*)\}/g,
+          '<span class="mfrac"><span class="mnum">$1</span><span class="mden">$2</span></span>');
+      }
+
+      // Raíces \sqrt[n]{x} y \sqrt{x} y √(x)
+      for (let i = 0; i < 2; i++) {
+        s = s.replace(/\\sqrt\[([^\[\]]*)\]\{([^{}]*)\}/g,
+          '<span class="mroot">$1</span>√<span class="msqrt">$2</span>');
+        s = s.replace(/\\sqrt\{([^{}]*)\}/g, '√<span class="msqrt">$1</span>');
+        s = s.replace(/√\(([^()]+)\)/g, '√<span class="msqrt">$1</span>');
+      }
+
+      // Superíndices y subíndices con llaves o de un carácter
+      s = s.replace(/\^\{([^{}]+)\}/g, '<sup>$1</sup>');
+      s = s.replace(/_\{([^{}]+)\}/g, '<sub>$1</sub>');
+      s = s.replace(/\^([0-9a-zA-Z+\-])/g, '<sup>$1</sup>');
+      s = s.replace(/_([0-9a-zA-Z+\-])/g, '<sub>$1</sub>');
+
+      // Limpiar llaves sobrantes
+      s = s.replace(/[{}]/g, '');
+      return s;
+    };
+
+    // Normalizar inciso individual: garantiza prefijo a), b), c) limpio
+    const formatSubItemLabel = (text, idx) => {
+      const clean = String(text || '').trim();
+      const letter = String.fromCharCode(97 + (idx % 26));
+      if (!clean) return `${letter})`;
+      if (/^[a-zA-Z]\s*[\)\.\-]/.test(clean)) return clean;
+      return `${letter}) ${clean}`;
+    };
+
+    // Separar incisos a), b), c) que vengan en el texto o en sub_items
+    const extractSubItemsFromText = (stemText) => {
+      const raw = String(stemText || '');
+      if (!raw.trim()) return { cleanStem: raw, items: [] };
+      const regex = /(?:^|\n|\s)(?=[a-hA-H]\s*[\)\.]\s+\S)/g;
+      const parts = raw.split(regex).map(p => p.trim()).filter(Boolean);
+      if (parts.length >= 2 && /^[a-hA-H]\s*[\)\.]/.test(parts[1])) {
+        const hasIntro = !/^[a-hA-H]\s*[\)\.]/.test(parts[0]);
+        const cleanStem = hasIntro ? parts[0] : raw.split(/\n/)[0];
+        const items = (hasIntro ? parts.slice(1) : parts).map((item, i) => formatSubItemLabel(item, i));
+        return { cleanStem, items };
+      }
+      return { cleanStem: raw, items: [] };
+    };
+
+    // Redimensionar imagen en <canvas> a máx. 800px para cuidar localStorage
+    const resizeImageToDataUrl = (file, maxSide = 800) => new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('No se pudo leer la imagen seleccionada.'));
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('El archivo no parece ser una imagen válida.'));
+        img.onload = () => {
+          let { width, height } = img;
+          if (width > maxSide || height > maxSide) {
+            if (width >= height) {
+              height = Math.round((height * maxSide) / width);
+              width = maxSide;
+            } else {
+              width = Math.round((width * maxSide) / height);
+              height = maxSide;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          const isPng = file.type === 'image/png';
+          const out = canvas.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.84);
+          resolve(out.length > 260000 ? canvas.toDataURL('image/jpeg', 0.8) : out);
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    // Componente compartido para mostrar ecuación, imagen, pie de figura e incisos
+    const QuestionExtras = {
+      props: {
+        q: { type: Object, required: true },
+        variant: { type: String, default: 'card' }
+      },
+      setup(props) {
+        const cleanSubItems = computed(() =>
+          (props.q.sub_items || [])
+            .map((s, idx) => String(s || '').trim() ? formatSubItemLabel(s, idx) : '')
+            .filter(Boolean)
+        );
+        const mathHtml = computed(() => renderMath(props.q.equation_latex));
+        return { cleanSubItems, mathHtml };
+      },
+      template: `
+        <div v-if="q.equation_latex || q.image_base64 || q.image_caption || cleanSubItems.length" class="space-y-2">
+          <!-- Ecuación destacada -->
+          <div
+            v-if="q.equation_latex && q.equation_latex.trim()"
+            :class="variant === 'paper'
+              ? 'my-1.5 py-1.5 px-3 rounded bg-slate-50 border border-slate-200 text-center'
+              : 'py-2 px-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3'"
+          >
+            <div class="math-render" :class="variant === 'paper' ? 'mx-auto text-sm' : ''" v-html="mathHtml"></div>
+            <span v-if="variant === 'card'" class="text-[10px] font-mono text-slate-400 shrink-0">Fórmula</span>
+          </div>
+
+          <!-- Imagen y/o texto de apoyo -->
+          <figure
+            v-if="q.image_base64 || (q.image_caption && q.image_caption.trim())"
+            :class="variant === 'paper'
+              ? 'my-1.5 p-2 rounded border border-slate-200 bg-slate-50/60 space-y-1'
+              : 'p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1.5'"
+          >
+            <img
+              v-if="q.image_base64"
+              :src="q.image_base64"
+              alt="Figura de la pregunta"
+              :class="variant === 'paper' ? 'max-h-32 mx-auto object-contain rounded' : 'max-h-44 object-contain rounded-lg bg-white border border-slate-200 p-1'"
+            />
+            <figcaption
+              v-if="q.image_caption && q.image_caption.trim()"
+              class="text-xs text-slate-600 whitespace-pre-line leading-relaxed"
+              :class="q.image_base64 && variant === 'paper' ? 'text-center italic text-[11px]' : ''"
+            >{{ q.image_caption }}</figcaption>
+          </figure>
+
+          <!-- Incisos / sub-reactivos (siempre cada uno en su propio renglón) -->
+          <div
+            v-if="cleanSubItems.length"
+            :class="variant === 'paper' ? 'pl-4 space-y-1.5 pt-0.5' : 'pl-3 border-l-2 border-buap-celeste/50 space-y-1'"
+          >
+            <div
+              v-for="(item, sIdx) in cleanSubItems"
+              :key="sIdx"
+              class="text-xs text-slate-800"
+            >
+              <div class="font-medium whitespace-pre-line">{{ item }}</div>
+              <div v-if="variant === 'paper' && q.type === 'open_question'" class="border-b border-dotted border-slate-400 h-3 mt-1"></div>
+            </div>
+          </div>
+        </div>
+      `
+    };
+
+    const app = createApp({
+      components: {
+        'question-extras': QuestionExtras
+      },
       setup() {
         const currentStep = ref(1);
         const isDragging = ref(false);
@@ -1188,6 +2065,52 @@
 
         const questions = ref([]);
 
+        // Catálogo de las 5 materias de ejemplo (Punto 2 y Punto 7)
+        const sampleSubjects = ref([
+          {
+            id: 'computacion',
+            name: 'Computación (Sistemas Operativos)',
+            subject: 'Sistemas Operativos I',
+            faculty: 'Facultad de Ciencias de la Computación',
+            question_count: 18,
+            icon: '<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>'
+          },
+          {
+            id: 'matematicas',
+            name: 'Matemáticas y Álgebra',
+            subject: 'Matemáticas y Álgebra Universitaria',
+            faculty: 'Facultad de Ciencias Físico Matemáticas',
+            question_count: 12,
+            icon: '<line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>'
+          },
+          {
+            id: 'quimica',
+            name: 'Química General',
+            subject: 'Química General e Inorgánica',
+            faculty: 'Facultad de Ciencias Químicas',
+            question_count: 12,
+            icon: '<path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/><line x1="5.52" y1="16" x2="18.48" y2="16"/>'
+          },
+          {
+            id: 'fisica',
+            name: 'Física y Sistemas de Control',
+            subject: 'Física y Sistemas de Control',
+            faculty: 'Facultad de Ciencias de la Electrónica',
+            question_count: 12,
+            icon: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>'
+          },
+          {
+            id: 'espanol',
+            name: 'Español y Redacción',
+            subject: 'Español y Redacción Académica',
+            faculty: 'Facultad de Filosofía y Letras',
+            question_count: 12,
+            icon: '<path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/>'
+          }
+        ]);
+
+        const railSampleChoice = ref('');
+
         const defaultConfig = () => ({
           num_versions: 4,
           shuffle_questions: true,
@@ -1200,9 +2123,9 @@
             institution: 'Benemérita Universidad Autónoma de Puebla',
             faculty: 'Facultad de Ciencias de la Computación',
             department: 'Licenciatura en Ciencias de la Computación',
-            subject: 'Sistemas Operativos I',
+            subject: 'Mi Materia',
             exam_title: 'Primer Examen Parcial',
-            professor: 'Dr. Docente Titular',
+            professor: 'Nombre del Docente',
             period: 'Otoño 2026',
             total_score: '100 puntos',
             instructions: 'Lea con calma cada pregunta antes de responder. En preguntas de opción múltiple, subraye o encierre únicamente la respuesta correcta.',
@@ -1210,7 +2133,51 @@
           }
         });
 
+        const blankConfig = () => ({
+          num_versions: 1,
+          shuffle_questions: true,
+          shuffle_options: true,
+          questions_per_topic: {},
+          template_mode: 'buap',
+          export_formats: ['pdf', 'docx'],
+          include_master_key: true,
+          header_data: {
+            institution: 'Benemérita Universidad Autónoma de Puebla',
+            faculty: '',
+            department: '',
+            subject: '',
+            exam_title: 'Examen Parcial',
+            professor: '',
+            period: '',
+            total_score: '100 puntos',
+            instructions: 'Lea con calma cada pregunta antes de responder.',
+            logo_base64: null
+          }
+        });
+
         const config = reactive(defaultConfig());
+
+        const normalizeQuestion = (q, idx = 0) => ({
+          id: q.id || ('q-' + Date.now() + '-' + idx),
+          topic: (q.topic || 'Tema General').trim() || 'Tema General',
+          type: q.type || 'multiple_choice',
+          stem: q.stem || '',
+          options: Array.isArray(q.options) ? [...q.options] : [],
+          correct_answer: q.correct_answer ?? 'A',
+          open_lines: q.open_lines || 4,
+          points: q.points ?? 1.0,
+          sub_items: Array.isArray(q.sub_items) ? [...q.sub_items] : [],
+          image_base64: q.image_base64 || null,
+          image_caption: q.image_caption || '',
+          equation_latex: q.equation_latex || ''
+        });
+
+        const clampVersions = () => {
+          const n = Number(config.num_versions);
+          if (!Number.isFinite(n) || n < 1) config.num_versions = 1;
+          else if (n > MAX_VERSIONS) config.num_versions = MAX_VERSIONS;
+          else config.num_versions = Math.round(n);
+        };
 
         const stepMainTitle = computed(() => {
           if (currentStep.value === 1) return 'Revisa, sube o edita tus preguntas';
@@ -1269,6 +2236,23 @@
           return sum;
         });
 
+        // En la hoja en vivo priorizamos mostrar preguntas que tengan ecuación, imagen o incisos
+        const previewQuestions = computed(() => {
+          if (questions.value.length <= 3) return questions.value;
+          const rich = questions.value.filter(q =>
+            (q.equation_latex && q.equation_latex.trim()) ||
+            q.image_base64 ||
+            (q.image_caption && q.image_caption.trim()) ||
+            (Array.isArray(q.sub_items) && q.sub_items.some(s => s && s.trim()))
+          );
+          const chosen = [];
+          for (const q of [...rich, ...questions.value]) {
+            if (!chosen.some(c => c.id === q.id)) chosen.push(q);
+            if (chosen.length >= 3) break;
+          }
+          return chosen;
+        });
+
         const filteredQuestions = computed(() => {
           const qStr = searchQuery.value.trim().toLowerCase();
           return questions.value.filter(q => {
@@ -1277,7 +2261,9 @@
             if (qStr) {
               const inStem = (q.stem || '').toLowerCase().includes(qStr);
               const inOpts = (q.options || []).some(o => o.toLowerCase().includes(qStr));
-              return inStem || inOpts;
+              const inSubs = (q.sub_items || []).some(s => s.toLowerCase().includes(qStr));
+              const inCap = (q.image_caption || '').toLowerCase().includes(qStr);
+              return inStem || inOpts || inSubs || inCap;
             }
             return true;
           });
@@ -1300,13 +2286,20 @@
         });
 
         const storageSizeKb = ref('0.0');
+        const activeLibraryId = ref(null);
+        const activeLibraryName = computed(() => {
+          if (!activeLibraryId.value) return '';
+          const found = savedExams.value.find(e => e.id === activeLibraryId.value);
+          return found ? found.name : '';
+        });
 
         const saveToLocalStorage = () => {
           try {
             const payload = JSON.stringify({
               questions: questions.value,
               config: config,
-              lastUploadedFilename: lastUploadedFilename.value
+              lastUploadedFilename: lastUploadedFilename.value,
+              activeLibraryId: activeLibraryId.value
             });
             localStorage.setItem(STORAGE_KEY, payload);
             storageSizeKb.value = (new Blob([payload]).size / 1024).toFixed(1);
@@ -1320,21 +2313,25 @@
             const raw = localStorage.getItem(STORAGE_KEY);
             if (!raw) return false;
             const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed.questions) && parsed.questions.length > 0) {
-              questions.value = parsed.questions;
+            if (Array.isArray(parsed.questions)) {
+              questions.value = parsed.questions.map((q, i) => normalizeQuestion(q, i));
             }
             if (parsed.config) {
               Object.assign(config, parsed.config);
               if (parsed.config.header_data) {
                 Object.assign(config.header_data, parsed.config.header_data);
               }
+              clampVersions();
             }
             if (parsed.lastUploadedFilename) {
               lastUploadedFilename.value = parsed.lastUploadedFilename;
             }
+            if (parsed.activeLibraryId) {
+              activeLibraryId.value = parsed.activeLibraryId;
+            }
             syncTopicQuotas();
             storageSizeKb.value = (new Blob([raw]).size / 1024).toFixed(1);
-            return questions.value.length > 0;
+            return true;
           } catch (e) {
             return false;
           }
@@ -1343,13 +2340,20 @@
         watch(
           [questions, config],
           () => {
+            clampVersions();
             syncTopicQuotas();
             saveToLocalStorage();
           },
           { deep: true }
         );
 
+        // ---------------------------------------------------------------------
+        // Carga inicial: inicio limpio con 0 preguntas si no hay sesión previa
+        // ---------------------------------------------------------------------
         onMounted(async () => {
+          loadLibraryFromStorage();
+          loadFromLocalStorage();
+
           try {
             const res = await fetch('/api/health');
             if (res.ok) {
@@ -1361,32 +2365,102 @@
             console.warn('Error consultando /api/health:', e);
           }
 
-          const restored = loadFromLocalStorage();
-          if (!restored) {
-            await loadDemoBank(true);
+          // Consultar catálogo de materias si el backend lo expone
+          try {
+            const catRes = await fetch('/api/sample-banks');
+            if (catRes.ok) {
+              const catData = await catRes.json();
+              const list = Array.isArray(catData) ? catData : (catData.subjects || catData.banks || []);
+              if (list.length > 0) {
+                const iconById = Object.fromEntries(sampleSubjects.value.map(s => [s.id, s.icon]));
+                sampleSubjects.value = list.map(item => ({
+                  id: item.id,
+                  name: item.name || item.subject || item.id,
+                  subject: item.subject || item.name || item.id,
+                  faculty: item.faculty || 'Benemérita Universidad Autónoma de Puebla',
+                  question_count: item.question_count || 12,
+                  icon: iconById[item.id] || iconById.computacion
+                }));
+              }
+            }
+          } catch (e) {
+            // Mantener catálogo local por defecto
           }
         });
 
-        const loadDemoBank = async (silent = false) => {
+        // ---------------------------------------------------------------------
+        // Ejemplos por materia y acciones claras de reinicio (Puntos 2 y 7)
+        // ---------------------------------------------------------------------
+        const loadSampleBank = async (subjectId = 'computacion', silent = false) => {
+          const chosenId = subjectId || 'computacion';
           isLoading.value = true;
           try {
-            const res = await fetch('/api/sample-bank');
-            if (!res.ok) throw new Error('No se pudo cargar el banco de ejemplo');
+            const res = await fetch(`/api/sample-bank?subject=${encodeURIComponent(chosenId)}`);
+            if (!res.ok) throw new Error('No se pudo cargar el examen de ejemplo.');
             const data = await res.json();
-            questions.value = data.questions;
-            lastUploadedFilename.value = data.filename;
+            questions.value = (data.questions || []).map((q, i) => normalizeQuestion(q, i));
+            lastUploadedFilename.value = data.filename || `Ejemplo_${chosenId}`;
+            config.questions_per_topic = {};
+            activeLibraryId.value = null;
+
+            const meta = sampleSubjects.value.find(s => s.id === chosenId);
+            if (meta) {
+              config.header_data.subject = meta.subject;
+              if (meta.faculty) config.header_data.faculty = meta.faculty;
+            }
             syncTopicQuotas();
             saveToLocalStorage();
             if (!silent) {
-              showNotify('success', `Listo: cargamos las ${data.total_questions} preguntas de ejemplo de la BUAP.`);
+              const label = meta ? meta.name : chosenId;
+              showNotify('success', `Listo: cargamos ${questions.value.length} preguntas de ejemplo de ${label}.`);
             }
           } catch (err) {
-            showNotify('error', err.message || 'Error al cargar preguntas de ejemplo.');
+            showNotify('error', err.message || 'Error al cargar el ejemplo.');
           } finally {
             isLoading.value = false;
+            railSampleChoice.value = '';
           }
         };
 
+        // Alias retrocompatible
+        const loadDemoBank = (silent = false) => loadSampleBank('computacion', silent);
+
+        const onRailSampleChosen = () => {
+          if (railSampleChoice.value) {
+            loadSampleBank(railSampleChoice.value, false);
+          }
+        };
+
+        const clearQuestionsOnly = () => {
+          questions.value = [];
+          config.questions_per_topic = {};
+          lastUploadedFilename.value = '';
+          filterTopic.value = 'ALL';
+          filterType.value = 'ALL';
+          searchQuery.value = '';
+          currentStep.value = 1;
+          saveToLocalStorage();
+          showNotify('info', 'Listo: vaciamos la lista de preguntas y conservamos los datos de tu encabezado.');
+        };
+
+        const startFromScratch = () => {
+          questions.value = [];
+          Object.assign(config, blankConfig());
+          lastUploadedFilename.value = '';
+          activeLibraryId.value = null;
+          filterTopic.value = 'ALL';
+          filterType.value = 'ALL';
+          searchQuery.value = '';
+          currentStep.value = 1;
+          saveToLocalStorage();
+          showNotify('info', 'Listo: examen nuevo desde cero. Sube tu plantilla o escribe tu primera pregunta.');
+        };
+
+        const resetAllState = () => startFromScratch();
+
+        // ---------------------------------------------------------------------
+        // Subida y lectura de archivo de preguntas
+        // ---------------------------------------------------------------------
         const uploadAndParseFile = async (file) => {
           if (!file) return;
           isLoading.value = true;
@@ -1402,14 +2476,14 @@
             if (!res.ok) {
               throw new Error(data.detail || 'No pudimos leer ese archivo.');
             }
-            questions.value = data.questions;
+            questions.value = (data.questions || []).map((q, i) => normalizeQuestion(q, i));
             lastUploadedFilename.value = data.filename;
             config.questions_per_topic = {};
             syncTopicQuotas();
             saveToLocalStorage();
             showNotify(
               'success',
-              `Listo: leímos ${data.total_questions} preguntas de "${data.filename}" organizadas en ${Object.keys(data.topics).length} tema(s).`
+              `Listo: leímos ${data.total_questions} preguntas de "${data.filename}" organizadas en ${Object.keys(data.topics || {}).length} tema(s).`
             );
           } catch (err) {
             showNotify('error', err.message);
@@ -1430,19 +2504,223 @@
           if (file) uploadAndParseFile(file);
         };
 
+        // ---------------------------------------------------------------------
+        // Modal de Crear / Editar Pregunta + Ecuaciones + Imagen + Sub-reactivos
+        // ---------------------------------------------------------------------
+        const questionModal = reactive({
+          open: false,
+          mode: 'create',
+          editingId: null
+        });
+
+        const draft = reactive(normalizeQuestion({
+          topic: 'Tema General',
+          type: 'multiple_choice',
+          stem: '',
+          options: ['Inciso A', 'Inciso B', 'Inciso C', 'Inciso D'],
+          correct_answer: 'A',
+          open_lines: 4,
+          points: 1.0,
+          sub_items: [],
+          image_base64: null,
+          image_caption: '',
+          equation_latex: ''
+        }));
+
+        const stemInputEl = ref(null);
+        const eqInputEl = ref(null);
+        const mathTarget = ref('equation');
+
+        const mathToolbar = [
+          {
+            title: 'Estructuras',
+            items: [
+              { label: 'a/b', insert: '\\frac{a}{b}', select: 'a', title: 'Fracción' },
+              { label: 'x²', insert: 'x^{2}', select: '2', title: 'Potencia / exponente' },
+              { label: 'H₂O', insert: 'x_{1}', select: '1', title: 'Subíndice' },
+              { label: '√x', insert: '\\sqrt{x}', select: 'x', title: 'Raíz cuadrada' },
+              { label: 'ⁿ√x', insert: '\\sqrt[n]{x}', select: 'x', title: 'Raíz n-ésima' },
+              { label: 'd/dx', insert: '\\frac{d}{dx}', title: 'Derivada' },
+              { label: '∫', insert: '\\int_{a}^{b} ', title: 'Integral definida' },
+              { label: '∑', insert: '\\sum_{i=1}^{n} ', title: 'Sumatoria' },
+              { label: 'lím', insert: '\\lim_{x \\to 0} ', title: 'Límite' }
+            ]
+          },
+          {
+            title: 'Griegas',
+            items: [
+              { label: 'α', insert: 'α', title: 'Alfa' },
+              { label: 'β', insert: 'β', title: 'Beta' },
+              { label: 'γ', insert: 'γ', title: 'Gamma' },
+              { label: 'θ', insert: 'θ', title: 'Theta' },
+              { label: 'λ', insert: 'λ', title: 'Lambda' },
+              { label: 'μ', insert: 'μ', title: 'Mu' },
+              { label: 'π', insert: 'π', title: 'Pi' },
+              { label: 'σ', insert: 'σ', title: 'Sigma' },
+              { label: 'ω', insert: 'ω', title: 'Omega minúscula' },
+              { label: 'Δ', insert: 'Δ', title: 'Delta mayúscula (cambio)' },
+              { label: 'Ω', insert: 'Ω', title: 'Omega (ohmios)' }
+            ]
+          },
+          {
+            title: 'Símbolos',
+            items: [
+              { label: '±', insert: ' ± ', title: 'Más o menos' },
+              { label: '×', insert: ' × ', title: 'Multiplicación' },
+              { label: '÷', insert: ' ÷ ', title: 'División' },
+              { label: '·', insert: '·', title: 'Punto medio' },
+              { label: '≤', insert: ' ≤ ', title: 'Menor o igual' },
+              { label: '≥', insert: ' ≥ ', title: 'Mayor o igual' },
+              { label: '≠', insert: ' ≠ ', title: 'Diferente de' },
+              { label: '≈', insert: ' ≈ ', title: 'Aproximadamente igual' },
+              { label: '→', insert: ' → ', title: 'Flecha / reacción' },
+              { label: '⇌', insert: ' ⇌ ', title: 'Equilibrio químico' },
+              { label: '∞', insert: '∞', title: 'Infinito' },
+              { label: '°', insert: '°', title: 'Grados' }
+            ]
+          }
+        ];
+
+        const insertMath = (sym) => {
+          const isStem = mathTarget.value === 'stem';
+          const el = isStem ? stemInputEl.value : eqInputEl.value;
+          const field = isStem ? 'stem' : 'equation_latex';
+          const current = String(draft[field] || '');
+          const start = el && typeof el.selectionStart === 'number' ? el.selectionStart : current.length;
+          const end = el && typeof el.selectionEnd === 'number' ? el.selectionEnd : current.length;
+          draft[field] = current.slice(0, start) + sym.insert + current.slice(end);
+          nextTick(() => {
+            if (!el) return;
+            el.focus();
+            if (sym.select) {
+              const idx = sym.insert.indexOf(sym.select);
+              if (idx !== -1) {
+                el.setSelectionRange(start + idx, start + idx + sym.select.length);
+                return;
+              }
+            }
+            const pos = start + sym.insert.length;
+            el.setSelectionRange(pos, pos);
+          });
+        };
+
+        const subLetter = (idx) => String.fromCharCode(97 + (idx % 26));
+
+        const addSubItem = () => {
+          const next = subLetter(draft.sub_items.length);
+          draft.sub_items.push(`${next}) `);
+        };
+
+        const addSubItemInline = (q) => {
+          if (!Array.isArray(q.sub_items)) q.sub_items = [];
+          const next = subLetter(q.sub_items.length);
+          q.sub_items.push(`${next}) `);
+        };
+
+        const splitSubItemsFromStem = () => {
+          const { cleanStem, items } = extractSubItemsFromText(draft.stem);
+          if (items.length > 0) {
+            draft.stem = cleanStem;
+            draft.sub_items = items;
+            showNotify('success', `Separamos ${items.length} incisos en renglones individuales.`);
+          } else {
+            if (draft.sub_items.length === 0) {
+              draft.sub_items = ['a) ', 'b) ', 'c) '];
+            }
+          }
+        };
+
+        const splitSubItemsOnQuestion = (q) => {
+          const { cleanStem, items } = extractSubItemsFromText(q.stem);
+          if (items.length > 0) {
+            q.stem = cleanStem;
+            q.sub_items = items;
+            showNotify('success', `Separamos ${items.length} incisos en renglones individuales.`);
+          } else {
+            if (!Array.isArray(q.sub_items) || q.sub_items.length === 0) {
+              q.sub_items = ['a) ', 'b) ', 'c) '];
+            }
+          }
+        };
+
+        const handleQuestionImage = async (evt) => {
+          const file = evt.target.files?.[0];
+          evt.target.value = '';
+          if (!file) return;
+          try {
+            draft.image_base64 = await resizeImageToDataUrl(file, 800);
+          } catch (err) {
+            showNotify('error', err.message || 'No se pudo procesar la imagen.');
+          }
+        };
+
         const addNewQuestion = () => {
-          const newId = 'q-manual-' + Date.now();
-          questions.value.unshift({
-            id: newId,
-            topic: filterTopic.value !== 'ALL' ? filterTopic.value : 'Tema General',
-            type: 'multiple_choice',
-            stem: 'Escribe aquí tu nueva pregunta...',
+          questionModal.mode = 'create';
+          questionModal.editingId = null;
+          Object.assign(draft, normalizeQuestion({
+            id: 'q-manual-' + Date.now(),
+            topic: filterTopic.value !== 'ALL' ? filterTopic.value : (Object.keys(topicsMap.value)[0] || 'Tema General'),
+            type: filterType.value !== 'ALL' ? filterType.value : 'multiple_choice',
+            stem: '',
             options: ['Inciso A', 'Inciso B', 'Inciso C', 'Inciso D'],
             correct_answer: 'A',
             open_lines: 4,
-            points: 1.0
+            points: 1.0,
+            sub_items: [],
+            image_base64: null,
+            image_caption: '',
+            equation_latex: ''
+          }));
+          if (draft.type !== 'multiple_choice') onQuestionTypeChanged(draft);
+          mathTarget.value = 'equation';
+          questionModal.open = true;
+        };
+
+        const openEditQuestion = (id) => {
+          const found = questions.value.find(q => q.id === id);
+          if (!found) return;
+          questionModal.mode = 'edit';
+          questionModal.editingId = id;
+          Object.assign(draft, JSON.parse(JSON.stringify(normalizeQuestion(found))));
+          mathTarget.value = 'equation';
+          questionModal.open = true;
+        };
+
+        const closeQuestionModal = () => {
+          questionModal.open = false;
+        };
+
+        const saveQuestionDraft = () => {
+          const cleanStem = (draft.stem || '').trim();
+          if (!cleanStem) {
+            showNotify('error', 'Escribe primero el texto de la pregunta.');
+            return;
+          }
+          const cleanedSubs = (draft.sub_items || [])
+            .map((s, i) => String(s || '').trim() ? formatSubItemLabel(s, i) : '')
+            .filter(Boolean);
+
+          const savedObj = normalizeQuestion({
+            ...JSON.parse(JSON.stringify(draft)),
+            stem: cleanStem,
+            topic: (draft.topic || 'Tema General').trim() || 'Tema General',
+            sub_items: cleanedSubs,
+            equation_latex: (draft.equation_latex || '').trim() || null,
+            image_caption: (draft.image_caption || '').trim() || null
           });
+
+          if (questionModal.mode === 'edit' && questionModal.editingId) {
+            const idx = questions.value.findIndex(q => q.id === questionModal.editingId);
+            if (idx !== -1) {
+              questions.value[idx] = savedObj;
+            }
+            showNotify('success', 'Guardamos los cambios de la pregunta.');
+          } else {
+            questions.value.unshift(savedObj);
+            showNotify('success', 'Agregamos la nueva pregunta a tu lista.');
+          }
           syncTopicQuotas();
+          questionModal.open = false;
         };
 
         const removeQuestion = (id) => {
@@ -1465,8 +2743,11 @@
             q.correct_answer = 'Verdadero';
           } else {
             q.options = [];
-            q.correct_answer = 'Puntos clave que debe mencionar el alumno en su respuesta.';
+            if (!q.correct_answer || q.correct_answer === 'A' || q.correct_answer === 'Verdadero') {
+              q.correct_answer = 'Puntos clave que debe mencionar el alumno en su respuesta.';
+            }
             q.open_lines = q.open_lines || 4;
+            if (!Array.isArray(q.sub_items)) q.sub_items = [];
           }
         };
 
@@ -1486,6 +2767,247 @@
           }
         };
 
+        // ---------------------------------------------------------------------
+        // Configurador de Plantilla a mi medida (Puntos 4 y 6)
+        // ---------------------------------------------------------------------
+        const templateModalOpen = ref(false);
+        const templateForm = reactive({
+          fmt: 'docx',
+          mc_count: 5,
+          tf_count: 3,
+          open_count: 2,
+          include_sub_items: true,
+          subject: ''
+        });
+
+        const openTemplateModal = () => {
+          if (!templateForm.subject) {
+            templateForm.subject = config.header_data.subject || 'Mi Materia';
+          }
+          templateModalOpen.value = true;
+        };
+
+        const templateTotal = computed(() =>
+          Math.max(0, Number(templateForm.mc_count) || 0) +
+          Math.max(0, Number(templateForm.tf_count) || 0) +
+          Math.max(0, Number(templateForm.open_count) || 0)
+        );
+
+        const customTemplateUrl = computed(() => {
+          const fmt = templateForm.fmt === 'xlsx' ? 'xlsx' : 'docx';
+          const params = new URLSearchParams({
+            mc_count: String(Math.max(0, Number(templateForm.mc_count) || 0)),
+            tf_count: String(Math.max(0, Number(templateForm.tf_count) || 0)),
+            open_count: String(Math.max(0, Number(templateForm.open_count) || 0)),
+            include_sub_items: String(Boolean(templateForm.include_sub_items)),
+            subject: (templateForm.subject || config.header_data.subject || 'Mi Materia').trim()
+          });
+          return `/api/templates/download/${fmt}?${params.toString()}`;
+        });
+
+        const onCustomTemplateDownload = () => {
+          if (templateForm.subject && templateForm.subject.trim()) {
+            config.header_data.subject = templateForm.subject.trim();
+          }
+          setTimeout(() => {
+            templateModalOpen.value = false;
+          }, 180);
+        };
+
+        // ---------------------------------------------------------------------
+        // Biblioteca "Mis exámenes guardados" (Punto 8)
+        // ---------------------------------------------------------------------
+        const libraryOpen = ref(false);
+        const savedExams = ref([]);
+        const libraryDraftName = ref('');
+
+        const loadLibraryFromStorage = () => {
+          try {
+            const raw = localStorage.getItem(SAVED_EXAMS_KEY);
+            if (!raw) {
+              savedExams.value = [];
+              return;
+            }
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              savedExams.value = parsed;
+            }
+          } catch (e) {
+            console.warn('No se pudo leer la biblioteca de exámenes:', e);
+            savedExams.value = [];
+          }
+        };
+
+        const persistLibrary = () => {
+          try {
+            localStorage.setItem(SAVED_EXAMS_KEY, JSON.stringify(savedExams.value));
+          } catch (e) {
+            showNotify('error', 'El navegador se quedó sin espacio para guardar más imágenes.');
+          }
+        };
+
+        const sortedSavedExams = computed(() =>
+          [...savedExams.value].sort((a, b) =>
+            String(b.updated_at || b.saved_at || '').localeCompare(String(a.updated_at || a.saved_at || ''))
+          )
+        );
+
+        const openLibrary = () => {
+          const subj = (config.header_data.subject || '').trim();
+          const title = (config.header_data.exam_title || '').trim();
+          libraryDraftName.value = activeLibraryName.value || [subj, title].filter(Boolean).join(' — ') || 'Mi examen';
+          libraryOpen.value = true;
+        };
+
+        const saveCurrentToLibrary = () => {
+          if (questions.value.length === 0) {
+            showNotify('error', 'Primero agrega al menos una pregunta antes de guardar el examen.');
+            return;
+          }
+          const now = new Date().toISOString();
+          const name = (libraryDraftName.value || config.header_data.subject || 'Examen guardado').trim();
+          const entry = {
+            id: 'exam-' + Date.now(),
+            name,
+            subject: config.header_data.subject || 'Mi Materia',
+            saved_at: now,
+            updated_at: now,
+            questions: JSON.parse(JSON.stringify(questions.value)),
+            config: JSON.parse(JSON.stringify(config))
+          };
+          savedExams.value.unshift(entry);
+          activeLibraryId.value = entry.id;
+          persistLibrary();
+          saveToLocalStorage();
+          showNotify('success', `Guardamos "${name}" en tus exámenes guardados.`);
+        };
+
+        const loadFromLibrary = (id) => {
+          const entry = savedExams.value.find(e => e.id === id);
+          if (!entry) return;
+          questions.value = (entry.questions || []).map((q, i) => normalizeQuestion(q, i));
+          if (entry.config) {
+            Object.assign(config, JSON.parse(JSON.stringify(entry.config)));
+            if (entry.config.header_data) {
+              Object.assign(config.header_data, JSON.parse(JSON.stringify(entry.config.header_data)));
+            }
+            clampVersions();
+          }
+          activeLibraryId.value = entry.id;
+          lastUploadedFilename.value = entry.name;
+          syncTopicQuotas();
+          saveToLocalStorage();
+          libraryOpen.value = false;
+          showNotify('success', `Abrimos "${entry.name}" (${questions.value.length} preguntas).`);
+        };
+
+        const updateLibraryEntry = (id) => {
+          const idx = savedExams.value.findIndex(e => e.id === id);
+          if (idx === -1 || questions.value.length === 0) return;
+          savedExams.value[idx] = {
+            ...savedExams.value[idx],
+            subject: config.header_data.subject || savedExams.value[idx].subject,
+            updated_at: new Date().toISOString(),
+            questions: JSON.parse(JSON.stringify(questions.value)),
+            config: JSON.parse(JSON.stringify(config))
+          };
+          activeLibraryId.value = id;
+          persistLibrary();
+          saveToLocalStorage();
+          showNotify('success', `Actualizamos "${savedExams.value[idx].name}" con tus cambios actuales.`);
+        };
+
+        const duplicateLibraryEntry = (id) => {
+          const orig = savedExams.value.find(e => e.id === id);
+          if (!orig) return;
+          const now = new Date().toISOString();
+          const copy = {
+            ...JSON.parse(JSON.stringify(orig)),
+            id: 'exam-' + Date.now(),
+            name: `${orig.name} (copia)`,
+            saved_at: now,
+            updated_at: now
+          };
+          savedExams.value.unshift(copy);
+          persistLibrary();
+          showNotify('success', `Duplicamos "${orig.name}".`);
+        };
+
+        const deleteLibraryEntry = (id) => {
+          const orig = savedExams.value.find(e => e.id === id);
+          savedExams.value = savedExams.value.filter(e => e.id !== id);
+          if (activeLibraryId.value === id) activeLibraryId.value = null;
+          persistLibrary();
+          saveToLocalStorage();
+          if (orig) showNotify('info', `Eliminamos "${orig.name}" de tus guardados.`);
+        };
+
+        const exportLibrary = () => {
+          const blob = new Blob([JSON.stringify(savedExams.value, null, 2)], { type: 'application/json' });
+          const url = window.URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'Mis_Examenes_BUAP.json';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          window.URL.revokeObjectURL(url);
+        };
+
+        const importLibrary = (evt) => {
+          const file = evt.target.files?.[0];
+          evt.target.value = '';
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = (e) => {
+            try {
+              const parsed = JSON.parse(e.target.result);
+              const list = Array.isArray(parsed) ? parsed : (parsed.exams || []);
+              if (!Array.isArray(list) || list.length === 0) {
+                throw new Error('El archivo no contiene exámenes guardados.');
+              }
+              const existingIds = new Set(savedExams.value.map(x => x.id));
+              let added = 0;
+              for (const item of list) {
+                if (item && Array.isArray(item.questions)) {
+                  const id = existingIds.has(item.id) ? ('exam-' + Date.now() + '-' + added) : (item.id || ('exam-' + Date.now() + '-' + added));
+                  savedExams.value.unshift({
+                    id,
+                    name: item.name || 'Examen importado',
+                    subject: item.subject || item.config?.header_data?.subject || 'Mi Materia',
+                    saved_at: item.saved_at || new Date().toISOString(),
+                    updated_at: item.updated_at || new Date().toISOString(),
+                    questions: item.questions.map((q, i) => normalizeQuestion(q, i)),
+                    config: item.config || defaultConfig()
+                  });
+                  added++;
+                }
+              }
+              persistLibrary();
+              showNotify('success', `Importamos ${added} ${added === 1 ? 'examen' : 'exámenes'} a tu biblioteca.`);
+            } catch (err) {
+              showNotify('error', err.message || 'No pudimos leer ese archivo de respaldo.');
+            }
+          };
+          reader.readAsText(file);
+        };
+
+        const formatDate = (iso) => {
+          if (!iso) return '';
+          try {
+            return new Date(iso).toLocaleDateString('es-MX', {
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric'
+            });
+          } catch (e) {
+            return '';
+          }
+        };
+
+        // ---------------------------------------------------------------------
+        // Paso 2 y Paso 3: selección por tema, logo y descarga de exámenes
+        // ---------------------------------------------------------------------
         const selectAllQuestionsPerTopic = () => {
           for (const [tName, maxCount] of Object.entries(topicsMap.value)) {
             config.questions_per_topic[tName] = maxCount;
@@ -1498,14 +3020,14 @@
           }
         };
 
-        const handleLogoUpload = (evt) => {
+        const handleLogoUpload = async (evt) => {
           const file = evt.target.files?.[0];
           if (!file) return;
-          const reader = new FileReader();
-          reader.onload = (e) => {
-            config.header_data.logo_base64 = e.target.result;
-          };
-          reader.readAsDataURL(file);
+          try {
+            config.header_data.logo_base64 = await resizeImageToDataUrl(file, 500);
+          } catch (e) {
+            showNotify('error', 'No se pudo cargar el logotipo.');
+          }
         };
 
         const goToStep = (step) => {
@@ -1515,13 +3037,6 @@
           }
           currentStep.value = step;
           window.scrollTo({ top: 0, behavior: 'smooth' });
-        };
-
-        const resetAllState = async () => {
-          localStorage.removeItem(STORAGE_KEY);
-          Object.assign(config, defaultConfig());
-          currentStep.value = 1;
-          await loadDemoBank(false);
         };
 
         const generateAndDownloadExams = async () => {
@@ -1534,6 +3049,7 @@
             return;
           }
 
+          clampVersions();
           isGenerating.value = true;
           try {
             const payload = {
@@ -1580,6 +3096,7 @@
         };
 
         return {
+          MAX_VERSIONS,
           currentStep,
           stepMainTitle,
           stepSubtitle,
@@ -1595,33 +3112,81 @@
           optionLetters,
           notification,
           questions,
+          sampleSubjects,
+          railSampleChoice,
           config,
+          clampVersions,
           topicsMap,
           typeCounts,
           totalSelectedQuestions,
+          previewQuestions,
           filteredQuestions,
           getOriginalIndex,
           templateModeLabel,
           isDirectSingleDownload,
           storageSizeKb,
+          loadSampleBank,
           loadDemoBank,
+          onRailSampleChosen,
+          clearQuestionsOnly,
+          startFromScratch,
+          resetAllState,
           handleFileSelect,
           handleFileDrop,
+          questionModal,
+          draft,
+          stemInputEl,
+          eqInputEl,
+          mathTarget,
+          mathToolbar,
+          insertMath,
+          renderMath,
+          subLetter,
+          addSubItem,
+          addSubItemInline,
+          splitSubItemsFromStem,
+          splitSubItemsOnQuestion,
+          handleQuestionImage,
           addNewQuestion,
+          openEditQuestion,
+          closeQuestionModal,
+          saveQuestionDraft,
           removeQuestion,
           onTopicEdited,
           onQuestionTypeChanged,
           addOption,
           removeLastOption,
+          templateModalOpen,
+          templateForm,
+          openTemplateModal,
+          templateTotal,
+          customTemplateUrl,
+          onCustomTemplateDownload,
+          libraryOpen,
+          savedExams,
+          sortedSavedExams,
+          libraryDraftName,
+          activeLibraryId,
+          activeLibraryName,
+          openLibrary,
+          saveCurrentToLibrary,
+          loadFromLibrary,
+          updateLibraryEntry,
+          duplicateLibraryEntry,
+          deleteLibraryEntry,
+          exportLibrary,
+          importLibrary,
+          formatDate,
           selectAllQuestionsPerTopic,
           selectHalfQuestionsPerTopic,
           handleLogoUpload,
           goToStep,
-          resetAllState,
           generateAndDownloadExams
         };
       }
-    }).mount('#app');
+    });
+
+    app.mount('#app');
   </script>
 </body>
 </html>

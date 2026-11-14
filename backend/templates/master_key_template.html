@@ -63,6 +63,9 @@
       padding: 1px 6px;
       border-radius: 3px;
     }
+    .key-subitems { margin-top: 4px; font-size: 8.2pt; color: #475569; }
+    .key-subitems-title { font-style: italic; }
+    .key-subitem { margin-left: 14px; padding-left: 14px; text-indent: -14px; }
   </style>
 </head>
 <body>
@@ -99,7 +102,20 @@
             {% else %}Abierta{% endif %}
           </td>
           <td><span class="badge-key">{{ q.correct_key }}</span></td>
-          <td>{{ q.correct_text }}</td>
+          <td>
+            {{ q.correct_text|math }}
+            {% if q.type.value == "open_question" %}
+            {% set parts = stem_parts(q) %}
+            {% if parts[1] %}
+            <div class="key-subitems">
+              <div class="key-subitems-title">Incisos a resolver:</div>
+              {% for label, body in parts[1] %}
+              <div class="key-subitem"><strong>{{ label }}</strong> {{ body }}</div>
+              {% endfor %}
+            </div>
+            {% endif %}
+            {% endif %}
+          </td>
         </tr>
         {% endfor %}
       </tbody>

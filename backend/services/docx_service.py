@@ -23,6 +23,12 @@ from backend.services.buap_assets import (
     decode_base64_image,
     get_buap_shield_png_bytes,
 )
+from backend.services.pdf_service import (
+    format_math_for_document,
+    load_image_bytes,
+    split_stem_and_items,
+    stem_parts,
+)
 from backend.services.randomizer import ExamCase
 
 
@@ -34,6 +40,19 @@ def _set_cell_background(cell, hex_color: str) -> None:
     shd.set(qn("w:color"), "auto")
     shd.set(qn("w:fill"), hex_color.lstrip("#"))
     tc_pr.append(shd)
+
+
+def _set_cell_left_border(cell, hex_color: str, sz: str = "24") -> None:
+    """Agrega un borde izquierdo de color (estilo nota de apoyo) a una celda de Word."""
+    tc_pr = cell._tc.get_or_add_tcPr()
+    borders = OxmlElement("w:tcBorders")
+    left = OxmlElement("w:left")
+    left.set(qn("w:val"), "single")
+    left.set(qn("w:sz"), sz)
+    left.set(qn("w:space"), "0")
+    left.set(qn("w:color"), hex_color.lstrip("#"))
+    borders.append(left)
+    tc_pr.append(borders)
 
 
 def render_exam_docx_bytes(case: ExamCase, config: ExamConfig) -> bytes:
@@ -198,18 +217,70 @@ def render_exam_docx_bytes(case: ExamCase, config: ExamConfig) -> bytes:
 
     # --- REACTIVOS DEL EXAMEN ---
     for q in case.questions:
+        main_lines, sub_items = stem_parts(q)
         p_q = doc.add_paragraph()
         p_q.paragraph_format.space_before = Pt(7)
         p_q.paragraph_format.space_after = Pt(2)
         p_q.paragraph_format.keep_with_next = True
 
-        r_num = p_q.add_run(f"{q.number}. {q.stem} ")
+        stem_txt = "\n".join(main_lines) if main_lines else format_math_for_document(q.stem)
+        r_num = p_q.add_run(f"{q.number}. {stem_txt} ")
         r_num.bold = True
         r_num.font.size = Pt(10.5)
 
         r_top = p_q.add_run(f"[{q.topic}]")
         r_top.font.size = Pt(8.5)
         r_top.font.color.rgb = RGBColor(100, 116, 139)
+
+        # Ecuación matemática destacada y centrada
+        equation = getattr(q, "equation_latex", None)
+        if equation and str(equation).strip():
+            eq_tbl = doc.add_table(rows=1, cols=1)
+            eq_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+            eq_cell = eq_tbl.rows[0].cells[0]
+            eq_cell.width = Cm(14.0)
+            _set_cell_background(eq_cell, "F8FAFC")
+            p_eq = eq_cell.paragraphs[0]
+            p_eq.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_eq.paragraph_format.space_before = Pt(3)
+            p_eq.paragraph_format.space_after = Pt(3)
+            r_eq = p_eq.add_run(format_math_for_document(str(equation).strip()))
+            r_eq.font.size = Pt(11.5)
+            r_eq.font.color.rgb = RGBColor(15, 23, 42)
+
+        # Imagen o diagrama (Base64 en memoria)
+        img_data = load_image_bytes(getattr(q, "image_base64", None) or "")
+        if img_data:
+            raw_bytes, px_w, px_h = img_data
+            try:
+                p_img = doc.add_paragraph()
+                p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p_img.paragraph_format.space_before = Pt(3)
+                p_img.paragraph_format.space_after = Pt(3)
+                p_img.paragraph_format.keep_with_next = True
+                max_w_in, max_h_in = 3.8, 2.2
+                if px_w > 0 and px_h > 0 and (px_h / px_w) * max_w_in > max_h_in:
+                    p_img.add_run().add_picture(io.BytesIO(raw_bytes), height=Inches(max_h_in))
+                else:
+                    p_img.add_run().add_picture(io.BytesIO(raw_bytes), width=Inches(max_w_in))
+            except Exception:
+                pass
+
+        # Nota / texto complementario / pie de figura
+        caption = getattr(q, "image_caption", None)
+        if caption and str(caption).strip():
+            note_tbl = doc.add_table(rows=1, cols=1)
+            note_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+            note_cell = note_tbl.rows[0].cells[0]
+            note_cell.width = Cm(16.8)
+            _set_cell_background(note_cell, "F1F5F9")
+            _set_cell_left_border(note_cell, "009CDE")
+            p_note = note_cell.paragraphs[0]
+            p_note.paragraph_format.space_before = Pt(2)
+            p_note.paragraph_format.space_after = Pt(2)
+            r_note = p_note.add_run(format_math_for_document(str(caption).strip()))
+            r_note.font.size = Pt(9.5)
+            r_note.font.color.rgb = RGBColor(51, 65, 85)
 
         if q.type == QuestionType.MULTIPLE_CHOICE:
             for opt in q.options:
@@ -219,7 +290,7 @@ def render_exam_docx_bytes(case: ExamCase, config: ExamConfig) -> bytes:
                 p_opt.paragraph_format.space_after = Pt(1)
                 r_let = p_opt.add_run(f"{opt.letter.lower()}) ")
                 r_let.bold = True
-                p_opt.add_run(opt.text)
+                p_opt.add_run(format_math_for_document(opt.text))
 
         elif q.type == QuestionType.TRUE_FALSE:
             p_tf = doc.add_paragraph()
@@ -229,7 +300,20 @@ def render_exam_docx_bytes(case: ExamCase, config: ExamConfig) -> bytes:
             p_tf.add_run("(     ) Verdadero          (     ) Falso")
 
         else:
-            # Pregunta Abierta: Renglones punteados editables
+            # Pregunta Abierta: primero cada inciso (a, b, c) en su propio renglón con sangría
+            for label, body in sub_items:
+                p_sub = doc.add_paragraph()
+                p_sub.paragraph_format.left_indent = Cm(1.1)
+                p_sub.paragraph_format.first_line_indent = Cm(-0.5) if label else Cm(0)
+                p_sub.paragraph_format.space_before = Pt(1.5)
+                p_sub.paragraph_format.space_after = Pt(1.5)
+                p_sub.paragraph_format.keep_with_next = True
+                if label:
+                    r_lbl = p_sub.add_run(f"{label} ")
+                    r_lbl.bold = True
+                p_sub.add_run(body)
+
+            # Debajo, los renglones punteados editables para responder
             for _ in range(q.open_lines):
                 p_line = doc.add_paragraph()
                 p_line.paragraph_format.left_indent = Cm(0.6)
@@ -241,4 +325,3 @@ def render_exam_docx_bytes(case: ExamCase, config: ExamConfig) -> bytes:
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()
-

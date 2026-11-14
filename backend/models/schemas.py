@@ -44,6 +44,39 @@ class QuestionItem(BaseModel):
         ge=0.0,
         description="Puntaje individual del reactivo",
     )
+    sub_items: List[str] = Field(
+        default_factory=list,
+        description="Lista de incisos o sub-preguntas para preguntas abiertas, ej. ['a) Reduce el diagrama', 'b) Obtén la función', 'c) Redibújalo']",
+    )
+    image_base64: Optional[str] = Field(
+        default=None,
+        description="Imagen, diagrama o gráfico complementario codificado en Base64 Data URI",
+    )
+    image_caption: Optional[str] = Field(
+        default=None,
+        description="Texto complementario, lectura breve o pie de figura del reactivo",
+    )
+    equation_latex: Optional[str] = Field(
+        default=None,
+        description="Ecuación o expresión matemática asociada al reactivo",
+    )
+
+    @field_validator("sub_items", mode="before")
+    @classmethod
+    def normalize_sub_items(cls, v: object) -> List[str]:
+        if v is None:
+            return []
+        if isinstance(v, str):
+            v = v.splitlines()
+        return [str(x).strip() for x in v if x is not None and str(x).strip()]
+
+    @field_validator("image_base64", "image_caption", "equation_latex", mode="before")
+    @classmethod
+    def normalize_optional_text(cls, v: object) -> Optional[str]:
+        if v is None:
+            return None
+        text = str(v).strip()
+        return text or None
 
     @field_validator("topic", mode="before")
     @classmethod
@@ -115,7 +148,7 @@ class ExamConfig(BaseModel):
         default=4,
         ge=1,
         le=100,
-        description="Cantidad de versiones/casos distintos a generar (1 a 100)",
+        description="Cantidad de versiones/casos distintos a generar (1 a 100; se recomiendan de 1 a 30 versiones prácticas)",
     )
     shuffle_questions: bool = Field(
         default=True,
@@ -173,3 +206,12 @@ class ParseFileResponse(BaseModel):
     questions: List[QuestionItem]
     warnings: List[str] = Field(default_factory=list)
 
+
+class CustomTemplateConfig(BaseModel):
+    """Parámetros para generar una plantilla Word/Excel a la medida del profesor."""
+    fmt: Literal["docx", "xlsx"] = "docx"
+    mc_count: int = Field(default=5, ge=0, le=100)
+    tf_count: int = Field(default=3, ge=0, le=100)
+    open_count: int = Field(default=2, ge=0, le=100)
+    include_sub_items: bool = True
+    subject: str = "Mi Materia"
