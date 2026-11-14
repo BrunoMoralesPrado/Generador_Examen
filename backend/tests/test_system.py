@@ -726,3 +726,213 @@ def test_frontend_spa_contract_all_8_points():
     assert "Guardar este examen en mi biblioteca" in html
 
 
+def test_generate_questions_from_study_documents_pdf_docx_txt_and_json():
+    """
+    Módulo Generador desde Documentos de Estudio (PDF, Word, TXT y Texto):
+    Valida la extracción de texto y generación automática de reactivos con respuestas
+    en los endpoints POST /api/generate-from-document y POST /api/generate-from-text.
+    Verifica exactitud de conteos (mc_count, tf_count, open_count), 4 opciones y letra
+    correcta para opción múltiple, Verdadero/Falso para V/F, e incisos a), b), c) con
+    guía de calificación para preguntas abiertas.
+    """
+    from reportlab.lib.pagesizes import letter
+    from reportlab.pdfgen import canvas
+
+    academic_text = (
+        "Arquitectura de Computadoras y Jerarquía de Memoria\n\n"
+        "La memoria caché es una memoria de acceso ultrarrápido situada entre el procesador "
+        "y la memoria principal para acelerar transferencias de datos.\n"
+        "La memoria virtual es un mecanismo del sistema operativo que combina memoria RAM "
+        "y almacenamiento secundario para simular mayor espacio de direccionamiento.\n"
+        "La unidad aritmético lógica es el componente del procesador encargado de realizar "
+        "operaciones matemáticas elementales y comparaciones lógicas.\n"
+        "El principio de localidad temporal indica que una posición de memoria referenciada "
+        "recientemente tiende a ser consultada nuevamente en un futuro próximo.\n"
+        "El principio de localidad espacial establece que las posiciones de memoria contiguas "
+        "a una referencia reciente tienen alta probabilidad de ser accedidas pronto.\n"
+        "El bus de control transporta señales de sincronización y comandos entre la CPU, "
+        "la memoria y los dispositivos periféricos de entrada y salida.\n"
+        "El ciclo de instrucción consiste en las fases sucesivas de búsqueda, decodificación, "
+        "ejecución y almacenamiento de resultados en registros.\n"
+    )
+
+    # 1. Probar POST /api/generate-from-text con JSON
+    payload_json = {
+        "text": academic_text,
+        "title": "Arquitectura de Computadoras",
+        "mc_count": 3,
+        "tf_count": 2,
+        "open_count": 2,
+        "include_sub_items": True,
+        "focus": "mixto",
+    }
+    resp_text = client.post("/api/generate-from-text", json=payload_json)
+    assert resp_text.status_code == 200, resp_text.text
+    data_txt = resp_text.json()
+
+    assert data_txt["total_questions"] == 7
+    assert data_txt["type_counts"]["multiple_choice"] == 3
+    assert data_txt["type_counts"]["true_false"] == 2
+    assert data_txt["type_counts"]["open_question"] == 2
+
+    # Validar estructura y respuestas en las preguntas generadas
+    mc_questions = [q for q in data_txt["questions"] if q["type"] == "multiple_choice"]
+    tf_questions = [q for q in data_txt["questions"] if q["type"] == "true_false"]
+    open_questions = [q for q in data_txt["questions"] if q["type"] == "open_question"]
+
+    assert len(mc_questions) == 3
+    for q in mc_questions:
+        assert len(q["options"]) == 4
+        assert q["correct_answer"] in ("A", "B", "C", "D")
+        assert len(q["stem"]) > 10
+
+    assert len(tf_questions) == 2
+    for q in tf_questions:
+        assert q["options"] == ["Verdadero", "Falso"]
+        assert q["correct_answer"] in ("Verdadero", "Falso")
+        assert len(q["stem"]) > 10
+
+    assert len(open_questions) == 2
+    for q in open_questions:
+        assert len(q["sub_items"]) == 3
+        assert q["sub_items"][0].startswith("a)")
+        assert q["sub_items"][1].startswith("b)")
+        assert q["sub_items"][2].startswith("c)")
+        assert len(q["correct_answer"]) > 10
+        assert "Guía de calificación" in q["correct_answer"] or len(q["correct_answer"]) >= 20
+
+    # 2. Probar POST /api/generate-from-document con documento Word (.docx)
+    doc = Document()
+    doc.add_heading("Arquitectura de Computadoras y Jerarquía de Memoria", level=1)
+    for line in academic_text.strip().split("\n"):
+        if line.strip():
+            doc.add_paragraph(line.strip())
+    docx_stream = io.BytesIO()
+    doc.save(docx_stream)
+
+    resp_docx = client.post(
+        "/api/generate-from-document",
+        data={
+            "mc_count": "2",
+            "tf_count": "3",
+            "open_count": "1",
+            "include_sub_items": "true",
+            "focus": "conceptos",
+        },
+        files={
+            "file": (
+                "apuntes_arquitectura.docx",
+                docx_stream.getvalue(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert resp_docx.status_code == 200, resp_docx.text
+    data_docx = resp_docx.json()
+    assert data_docx["total_questions"] == 6
+    assert data_docx["type_counts"]["multiple_choice"] == 2
+    assert data_docx["type_counts"]["true_false"] == 3
+    assert data_docx["type_counts"]["open_question"] == 1
+
+    # 3. Probar POST /api/generate-from-document con documento PDF (.pdf)
+    pdf_stream = io.BytesIO()
+    c = canvas.Canvas(pdf_stream, pagesize=letter)
+    y_pos = 750
+    for line in academic_text.strip().split("\n"):
+        if line.strip():
+            c.drawString(72, y_pos, line.strip())
+            y_pos -= 22
+    c.save()
+
+    resp_pdf = client.post(
+        "/api/generate-from-document",
+        data={
+            "mc_count": "4",
+            "tf_count": "1",
+            "open_count": "2",
+            "include_sub_items": "true",
+            "focus": "aplicacion",
+        },
+        files={
+            "file": (
+                "apuntes_arquitectura.pdf",
+                pdf_stream.getvalue(),
+                "application/pdf",
+            )
+        },
+    )
+    assert resp_pdf.status_code == 200, resp_pdf.text
+    data_pdf = resp_pdf.json()
+    assert data_pdf["total_questions"] == 7
+    assert data_pdf["type_counts"]["multiple_choice"] == 4
+    assert data_pdf["type_counts"]["true_false"] == 1
+    assert data_pdf["type_counts"]["open_question"] == 2
+
+    # 4. Validar rechazo con código 400 o 422 cuando el texto es insuficiente o vacío
+    resp_empty_doc = client.post(
+        "/api/generate-from-document",
+        data={"text": "muy corto"},
+    )
+    assert resp_empty_doc.status_code == 400
+
+    resp_empty_text = client.post(
+        "/api/generate-from-text",
+        json={"text": "corto", "mc_count": 2, "tf_count": 1, "open_count": 1},
+    )
+    assert resp_empty_text.status_code in (400, 422)
+
+
+def test_help_guide_assets_and_frontend_interactive_elements():
+    """
+    Módulo Centro de Ayuda Humana y Maquetas Interactivas:
+    Verifica que el endpoint /help_guide_assets.js sirva correctamente las 7 guías
+    ilustradas y que frontend/index.html contenga los botones '?', el modal de ayuda,
+    el resaltado interactivo en pantalla y el generador desde documentos.
+    """
+    # 1. Verificar endpoint /help_guide_assets.js
+    resp_assets = client.get("/help_guide_assets.js")
+    assert resp_assets.status_code == 200
+    assert "application/javascript" in resp_assets.headers.get("content-type", "")
+    js_text = resp_assets.text
+    assert "BUAP_HELP_GUIDES" in js_text
+
+    # Validar presencia de las 7 guías con su estructura de maqueta
+    expected_guide_ids = [
+        "quick_overview",
+        "upload_and_templates",
+        "study_doc_generator",
+        "question_editor_and_math",
+        "versions_and_shuffle",
+        "design_and_export",
+        "saved_library_and_rail",
+    ]
+    for gid in expected_guide_ids:
+        assert gid in js_text
+
+    assert "mockupHtml" in js_text
+    assert "targetSelector" in js_text
+    assert "tip" in js_text
+
+    # 2. Verificar integración en frontend/index.html
+    resp_ui = client.get("/")
+    assert resp_ui.status_code == 200
+    html = resp_ui.text
+
+    # Inclusión del script de maquetas
+    assert "/help_guide_assets.js" in html
+
+    # Centro de guías y modal de ayuda interactiva
+    assert "helpGuideModal" in html
+    assert "btnHowToUse" in html
+    assert "openHelp" in html
+    assert "locateInScreen" in html
+    assert "locate-highlight" in html
+
+    # Generador desde documentos de estudio
+    assert "studyDocModal" in html
+    assert "btnOpenStudyGenerator" in html
+    assert "/api/generate-from-document" in html
+    assert "studyForm" in html
+
+
+

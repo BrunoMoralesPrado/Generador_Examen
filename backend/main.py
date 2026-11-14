@@ -8,9 +8,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.models.schemas import (
@@ -18,6 +18,7 @@ from backend.models.schemas import (
     GenerateExamsRequest,
     ParseFileResponse,
     QuestionType,
+    StudyMaterialTextRequest,
 )
 from backend.services.buap_assets import (
     get_buap_shield_data_uri,
@@ -32,6 +33,10 @@ from backend.services.parser_service import (
     parse_file_bytes,
 )
 from backend.services.pdf_service import WEASYPRINT_AVAILABLE
+from backend.services.study_generator_service import (
+    extract_study_text,
+    generate_questions_from_study_material,
+)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIST_DIR = ROOT_DIR / "frontend" / "dist"
@@ -176,6 +181,98 @@ async def parse_uploaded_file(file: UploadFile = File(...)) -> ParseFileResponse
         ) from exc
 
 
+@app.post("/api/generate-from-document", response_model=ParseFileResponse)
+async def generate_from_document_endpoint(
+    file: Optional[UploadFile] = File(default=None),
+    text: str = Form(default=""),
+    mc_count: int = Form(default=5),
+    tf_count: int = Form(default=3),
+    open_count: int = Form(default=2),
+    include_sub_items: bool = Form(default=True),
+    focus: str = Form(default="mixto"),
+) -> ParseFileResponse:
+    """
+    Extrae el texto de un documento de estudio (.pdf, .docx, .txt, .md) y/o texto pegado,
+    y genera automáticamente preguntas de opción múltiple, verdadero/falso y abiertas con sus respuestas.
+    """
+    extracted_parts: List[str] = []
+    source_filename = "Apuntes_Estudio.txt"
+
+    if file is not None and (file.filename or "").strip():
+        source_filename = file.filename or "documento.pdf"
+        try:
+            raw_bytes = await file.read()
+            if raw_bytes:
+                doc_text = extract_study_text(raw_bytes, source_filename)
+                if doc_text and doc_text.strip():
+                    extracted_parts.append(doc_text.strip())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=f"No se pudo leer el documento '{source_filename}': {exc}",
+            ) from exc
+
+    if text and text.strip():
+        extracted_parts.append(text.strip())
+
+    combined_text = "\n\n".join(extracted_parts).strip()
+    if len(combined_text) < 20:
+        raise HTTPException(
+            status_code=400,
+            detail="Sube un documento (.pdf, .docx, .txt) o escribe un texto con contenido suficiente para generar las preguntas.",
+        )
+
+    try:
+        return generate_questions_from_study_material(
+            text=combined_text,
+            filename=source_filename,
+            mc_count=max(0, min(30, int(mc_count))),
+            tf_count=max(0, min(30, int(tf_count))),
+            open_count=max(0, min(30, int(open_count))),
+            include_sub_items=bool(include_sub_items),
+            focus=focus or "mixto",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error al generar preguntas desde el material de estudio: {exc}",
+        ) from exc
+
+
+@app.post("/api/generate-from-text", response_model=ParseFileResponse)
+def generate_from_text_endpoint(payload: StudyMaterialTextRequest) -> ParseFileResponse:
+    """
+    Genera automáticamente preguntas y respuestas desde un bloque JSON de texto o apuntes de clase.
+    """
+    cleaned_text = (payload.text or "").strip()
+    if len(cleaned_text) < 20:
+        raise HTTPException(
+            status_code=400,
+            detail="Escribe un texto con contenido suficiente (mínimo 20 caracteres) para generar las preguntas.",
+        )
+    try:
+        return generate_questions_from_study_material(
+            text=cleaned_text,
+            filename=payload.title or "Apuntes de clase",
+            mc_count=payload.mc_count,
+            tf_count=payload.tf_count,
+            open_count=payload.open_count,
+            include_sub_items=payload.include_sub_items,
+            focus=payload.focus or "mixto",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error al generar preguntas desde el texto: {exc}",
+        ) from exc
+
+
 @app.post("/api/generate-exams")
 def generate_exams_endpoint(payload: GenerateExamsRequest) -> StreamingResponse:
     """
@@ -199,6 +296,35 @@ def generate_exams_endpoint(payload: GenerateExamsRequest) -> StreamingResponse:
             status_code=500,
             detail=f"Error al generar los documentos en memoria: {exc}",
         ) from exc
+
+
+# Servir el catálogo de maquetas interactivas de ayuda (? Cómo se usa)
+@app.get("/help_guide_assets.js")
+def serve_help_guide_assets():
+    no_cache_headers = {
+        "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+        "Pragma": "no-cache",
+        "Expires": "0",
+    }
+    src_assets = FRONTEND_SRC_DIR / "help_guide_assets.js"
+    if src_assets.exists():
+        return FileResponse(
+            src_assets,
+            media_type="application/javascript",
+            headers=no_cache_headers,
+        )
+    dist_assets = FRONTEND_DIST_DIR / "help_guide_assets.js"
+    if dist_assets.exists():
+        return FileResponse(
+            dist_assets,
+            media_type="application/javascript",
+            headers=no_cache_headers,
+        )
+    return Response(
+        content="window.BUAP_HELP_GUIDES = window.BUAP_HELP_GUIDES || {};\n",
+        media_type="application/javascript",
+        headers=no_cache_headers,
+    )
 
 
 # Servir la interfaz SPA de Vue 3 + Tailwind CSS directamente desde FastAPI para ejecución en 1 clic
