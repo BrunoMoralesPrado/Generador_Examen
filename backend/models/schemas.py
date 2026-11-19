@@ -78,6 +78,14 @@ class QuestionItem(BaseModel):
         text = str(v).strip()
         return text or None
 
+    @field_validator("image_caption", mode="after")
+    @classmethod
+    def limit_image_caption(cls, v: Optional[str]) -> Optional[str]:
+        """Limite prudente (1200 caracteres) para el texto de apoyo / lectura breve."""
+        if v is None:
+            return None
+        return v.strip()[:1200].rstrip() or None
+
     @field_validator("topic", mode="before")
     @classmethod
     def normalize_topic(cls, v: Optional[str]) -> str:

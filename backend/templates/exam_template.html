@@ -110,13 +110,16 @@
 
     /* Reactivos */
     .question-block {
-      margin-bottom: 13px;
-      page-break-inside: avoid;
+      margin-bottom: 10px;
+      page-break-inside: auto;
+      break-inside: auto;
     }
     .question-stem {
       font-weight: bold;
-      margin-bottom: 5px;
+      margin-bottom: 4px;
       color: #0f172a;
+      page-break-after: avoid;
+      break-after: avoid;
     }
     .question-topic-tag {
       font-size: 8pt;
@@ -143,7 +146,7 @@
     }
     .open-line {
       border-bottom: 1px dotted #64748b;
-      height: 20px;
+      height: 18px;
       margin-left: 18px;
       margin-right: 10px;
     }
@@ -154,31 +157,36 @@
       background-color: #f8fafc;
       border: 1px solid #cbd5e1;
       border-radius: 4px;
-      padding: 5px 10px;
-      margin: 5px auto 6px auto;
+      padding: 4px 10px;
+      margin: 4px auto;
       width: 78%;
       font-family: "DejaVu Sans", "Cambria Math", "Segoe UI Symbol", Arial, sans-serif;
     }
     .question-figure {
       text-align: center;
-      margin: 6px 0 4px 0;
+      margin: 4px auto;
     }
     .question-figure img {
-      max-height: 180px;
-      max-width: 90%;
+      max-height: 125px;
+      max-width: 75%;
+      margin: 4px auto;
+      display: block;
       object-fit: contain;
       border: 1px solid #e2e8f0;
       border-radius: 3px;
       padding: 2px;
     }
-    .support-note {
+    .support-note,
+    .question-caption {
       background-color: #f1f5f9;
       border-left: 4px solid #009CDE;
-      padding: 5px 10px;
+      padding: 4px 8px;
       font-size: 9pt;
       color: #334155;
-      margin: 4px 0 6px 0;
+      margin: 3px 0 5px 0;
       white-space: pre-line;
+      word-break: break-word;
+      overflow-wrap: anywhere;
     }
     .sub-items {
       margin: 4px 0 4px 18px;
@@ -317,12 +325,12 @@
 
     {% if q.image_base64 %}
     <div class="question-figure">
-      <img src="{{ img_uri(q.image_base64) }}" alt="Figura de la pregunta {{ q.number }}" style="max-height: 180px; max-width: 90%; object-fit: contain;" />
+      <img src="{{ img_uri(q.image_base64) }}" alt="Figura de la pregunta {{ q.number }}" style="max-height: 125px; max-width: 75%; margin: 4px auto; object-fit: contain;" />
     </div>
     {% endif %}
 
     {% if q.image_caption %}
-    <div class="support-note">{{ q.image_caption|math }}</div>
+    <div class="support-note question-caption">{{ q.image_caption|math }}</div>
     {% endif %}
 
     {% if q.type.value == "multiple_choice" %}

@@ -241,9 +241,6 @@
             <h1 class="text-lg font-extrabold tracking-tight leading-tight mt-1 text-white">
               Generador de Exámenes
             </h1>
-            <p class="text-xs text-sky-200/85 mt-0.5">
-              Varios exámenes distintos en segundos, sin errores al calificar.
-            </p>
           </div>
         </div>
 
@@ -349,15 +346,6 @@
           <div class="flex items-center justify-between gap-2">
             <span class="inline-flex items-center gap-2 text-[11px] text-sky-300 font-medium">
               Tu examen actual
-              <button
-                type="button"
-                @click="openHelp('saved_library_and_rail')"
-                class="help-dot help-dot-dark tip-right"
-                data-tip="Ver guía visual de esta sección"
-                aria-label="Ver guía visual de esta sección"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-              </button>
             </span>
             <span class="inline-flex items-center gap-1.5 text-[11px] text-emerald-300 font-mono">
               <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
@@ -379,24 +367,6 @@
           <div class="text-[11px] text-sky-200/70 leading-relaxed pt-1 border-t border-white/10">
             <span v-if="activeLibraryName">Abierto: <strong class="text-white">{{ activeLibraryName }}</strong>. </span>
             Tus preguntas se quedan guardadas en este navegador ({{ storageSizeKb }} KB). Si recargas la página no pierdes nada.
-          </div>
-
-          <!-- Probar ejemplo de una materia -->
-          <div class="space-y-1.5 pt-1">
-            <label for="railSampleSelect" class="block text-[11px] text-sky-200/80 font-medium">Probar ejemplo de...</label>
-            <div class="relative">
-              <select
-                id="railSampleSelect"
-                v-model="railSampleChoice"
-                @change="onRailSampleChosen"
-                :disabled="isLoading"
-                class="rail-select w-full appearance-none rounded-lg pl-3 pr-8 py-2 text-[12px] font-semibold focus:outline-none focus:border-buap-celeste"
-              >
-                <option value="" disabled>Elige una materia</option>
-                <option v-for="s in sampleSubjects" :key="s.id" :value="s.id">{{ s.name }}</option>
-              </select>
-              <svg class="w-3.5 h-3.5 absolute right-2.5 top-2.5 pointer-events-none text-sky-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-            </div>
           </div>
 
           <div class="grid grid-cols-2 gap-2">
@@ -468,19 +438,6 @@
         <!-- Un solo botón protagonista por etapa -->
         <div class="flex items-center gap-2.5">
           <button
-            id="btnHowToUse"
-            type="button"
-            @click="openHelp('quick_overview')"
-            class="px-3.5 py-2 rounded-xl border border-buap-celeste/40 bg-buap-light/60 hover:bg-buap-light hover:border-buap-celeste text-xs font-semibold text-buap-navy transition inline-flex items-center gap-1.5"
-            title="Guías visuales paso a paso"
-          >
-            <span class="w-5 h-5 rounded-full bg-buap-navy text-white inline-flex items-center justify-center shrink-0">
-              <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            </span>
-            <span>¿Cómo se usa?</span>
-          </button>
-
-          <button
             @click="openLibrary"
             class="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:border-buap-celeste hover:text-buap-navy text-xs font-semibold text-slate-700 transition inline-flex items-center gap-1.5"
             title="Guarda, abre o duplica tus exámenes"
@@ -493,9 +450,10 @@
           <button
             v-if="currentStep > 1"
             @click="currentStep = currentStep - 1"
-            class="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition"
+            class="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition inline-flex items-center gap-1.5"
           >
-            Paso anterior
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+            <span>Paso anterior</span>
           </button>
 
           <button
@@ -503,7 +461,7 @@
             @click="goToStep(2)"
             class="btn-cta-navy px-5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2"
           >
-            <span>Elegir cuántas preguntas entran</span>
+            <span>Versiones y mezcla</span>
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>
             </svg>
@@ -514,7 +472,7 @@
             @click="goToStep(3)"
             class="btn-cta-navy px-5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2"
           >
-            <span>Pasar al diseño y descarga</span>
+            <span>Diseño y descarga</span>
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>
             </svg>
@@ -619,15 +577,7 @@
                   <div class="text-xs font-semibold text-slate-700">
                     ¿Aún no tienes tu archivo? Descarga una plantilla lista para llenar:
                   </div>
-                  <button
-                    type="button"
-                    @click="openHelp('upload_and_templates')"
-                    class="help-dot tip-left"
-                    data-tip="Ver guía visual de esta sección"
-                    aria-label="Ver guía visual de esta sección"
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                  </button>
+
                 </div>
                 <div class="grid grid-cols-2 gap-2">
                   <a
@@ -673,15 +623,7 @@
                 <div>
                   <div class="flex items-center gap-2">
                     <span class="text-xs font-extrabold text-buap-navy">¿Tienes apuntes, un capítulo o un PDF del tema?</span>
-                    <button
-                      type="button"
-                      @click="openHelp('study_doc_generator')"
-                      class="help-dot"
-                      data-tip="Ver guía visual de esta sección"
-                      aria-label="Ver guía visual de esta sección"
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                    </button>
+
                   </div>
                   <p class="text-[11.5px] text-slate-500">
                     Sube tu material de estudio o pega tus notas y creamos las preguntas con sus respuestas listas para revisar.
@@ -777,15 +719,7 @@
                   <span>Escribir pregunta nueva</span>
                 </button>
 
-                <button
-                  type="button"
-                  @click="openHelp('question_editor_and_math')"
-                  class="help-dot tip-left"
-                  data-tip="Ver guía visual de esta sección"
-                  aria-label="Ver guía visual de esta sección"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                </button>
+
               </div>
             </div>
 
@@ -798,83 +732,67 @@
                 </p>
               </div>
 
-              <!-- Tarjeta Protagonista: Generar desde apuntes o documento cuando hay 0 preguntas -->
-              <div class="max-w-3xl mx-auto mt-5 rounded-2xl rail-pattern text-white p-5 sm:p-6 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div class="space-y-1">
-                  <div class="flex items-center gap-2">
-                    <span class="text-[10.5px] font-mono uppercase tracking-[0.14em] text-buap-celeste font-semibold bg-white/10 px-2 py-0.5 rounded">
-                      Desde tus apuntes
-                    </span>
-                    <button
-                      type="button"
-                      @click="openHelp('study_doc_generator')"
-                      class="help-dot help-dot-dark"
-                      data-tip="Ver guía visual de esta sección"
-                      aria-label="Ver guía visual de esta sección"
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                    </button>
-                  </div>
-                  <h4 class="text-sm sm:text-base font-extrabold text-white">
-                    Generar preguntas desde un tema o apunte (PDF, Word, TXT)
-                  </h4>
-                  <p class="text-xs text-sky-200/85">
-                    Sube un capítulo, presentación en texto o pega tus notas de clase: el sistema redacta las preguntas de opción múltiple, verdadero/falso y abiertas con sus respuestas listas.
-                  </p>
-                </div>
+              <!-- Cuatro formas claras de empezar -->
+              <div class="max-w-3xl mx-auto mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
                   @click="openStudyModal"
-                  class="btn-cta-celeste px-4 py-2.5 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-2 shrink-0"
+                  class="text-left p-4 rounded-xl border border-buap-celeste/50 bg-buap-light/30 hover:bg-buap-light/60 hover:border-buap-celeste transition flex items-start gap-3"
                 >
-                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
-                    <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
-                  </svg>
-                  <span>Abrir generador desde apuntes</span>
+                  <span class="w-9 h-9 rounded-lg bg-buap-navy text-white flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+                  </span>
+                  <span class="min-w-0">
+                    <span class="block text-sm font-bold text-slate-900">Generar preguntas desde un tema o apunte (PDF, Word, TXT)</span>
+                    <span class="block text-[11.5px] text-slate-500 mt-0.5">Sube tu material o pega tus notas y armamos las preguntas con sus respuestas.</span>
+                  </span>
                 </button>
-              </div>
 
-              <div class="max-w-3xl mx-auto mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 <button
-                  v-for="s in sampleSubjects"
-                  :key="s.id"
-                  @click="loadSampleBank(s.id)"
-                  :disabled="isLoading"
-                  class="text-left p-3.5 rounded-xl border border-slate-200 bg-white hover:border-buap-celeste hover:bg-buap-light/30 transition group disabled:opacity-50"
+                  type="button"
+                  @click="openLibrary"
+                  class="text-left p-4 rounded-xl border border-slate-200 bg-white hover:border-buap-celeste hover:bg-buap-light/30 transition flex items-start gap-3"
                 >
-                  <div class="flex items-center gap-2.5">
-                    <span class="w-8 h-8 rounded-lg bg-buap-light text-buap-navy flex items-center justify-center shrink-0 group-hover:bg-buap-navy group-hover:text-white transition">
-                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" v-html="s.icon"></svg>
+                  <span class="w-9 h-9 rounded-lg bg-buap-light text-buap-navy flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                  </span>
+                  <span class="min-w-0">
+                    <span class="block text-sm font-bold text-slate-900">Abrir uno de mis exámenes guardados</span>
+                    <span class="block text-[11.5px] text-slate-500 mt-0.5">
+                      {{ savedExams.length ? 'Tienes ' + savedExams.length + (savedExams.length === 1 ? ' examen guardado.' : ' exámenes guardados.') : 'Todavía no tienes exámenes guardados.' }}
                     </span>
-                    <div class="min-w-0">
-                      <div class="text-xs font-bold text-slate-900 truncate">{{ s.name }}</div>
-                      <div class="text-[11px] text-slate-500 truncate">
-                        {{ s.question_count ? s.question_count + ' preguntas de ejemplo' : 'Examen de ejemplo' }}
-                      </div>
-                    </div>
-                  </div>
+                  </span>
                 </button>
+
                 <button
+                  type="button"
                   @click="addNewQuestion"
-                  class="text-left p-3.5 rounded-xl border border-dashed border-buap-celeste/60 bg-buap-light/20 hover:bg-buap-light/50 transition"
+                  class="text-left p-4 rounded-xl border border-dashed border-buap-celeste/60 bg-buap-light/20 hover:bg-buap-light/50 transition flex items-start gap-3"
                 >
-                  <div class="flex items-center gap-2.5">
-                    <span class="w-8 h-8 rounded-lg bg-buap-celeste text-white flex items-center justify-center shrink-0">
-                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                    </span>
-                    <div>
-                      <div class="text-xs font-bold text-slate-900">Escribir mi primera pregunta</div>
-                      <div class="text-[11px] text-slate-500">Empieza con tus propias preguntas</div>
-                    </div>
-                  </div>
+                  <span class="w-9 h-9 rounded-lg bg-buap-celeste text-white flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  </span>
+                  <span class="min-w-0">
+                    <span class="block text-sm font-bold text-slate-900">Escribir mi primera pregunta</span>
+                    <span class="block text-[11.5px] text-slate-500 mt-0.5">Empieza con tus propias preguntas.</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  @click="loadSampleBank('muestra')"
+                  :disabled="isLoading"
+                  class="text-left p-4 rounded-xl border border-slate-200 bg-white hover:border-buap-celeste hover:bg-buap-light/30 transition flex items-start gap-3 disabled:opacity-50"
+                >
+                  <span class="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
+                  </span>
+                  <span class="min-w-0">
+                    <span class="block text-sm font-bold text-slate-900">Cargar examen de muestra (ver todos los tipos de preguntas)</span>
+                    <span class="block text-[11.5px] text-slate-500 mt-0.5">Opción múltiple, verdadero/falso, abierta, incisos a/b/c, ecuación, lectura e imagen.</span>
+                  </span>
                 </button>
               </div>
-
-              <p v-if="savedExams.length" class="text-center text-xs text-slate-500 mt-5">
-                Tienes {{ savedExams.length }} {{ savedExams.length === 1 ? 'examen guardado' : 'exámenes guardados' }}.
-                <button @click="openLibrary" class="font-semibold text-buap-celeste underline">Abrir mis exámenes guardados</button>
-              </p>
             </div>
 
             <!-- Tarjetas de Preguntas Editables -->
@@ -1133,15 +1051,15 @@
               </p>
             </div>
 
-            <div class="flex items-center gap-3 shrink-0 bg-black/20 px-4 py-3 rounded-xl border border-white/10 font-mono">
-              <div class="text-center">
-                <div class="text-2xl font-extrabold text-white tabular-nums">{{ totalSelectedQuestions }}</div>
-                <div class="text-[10px] text-sky-200">preg./hoja</div>
+            <div class="flex flex-wrap items-center gap-4 shrink-0 bg-black/20 px-5 py-3 rounded-xl border border-white/10">
+              <div class="flex items-baseline gap-2">
+                <span class="text-xs text-sky-200 font-medium">No. de preguntas:</span>
+                <span class="text-2xl font-extrabold text-white tabular-nums font-mono">{{ totalSelectedQuestions }}</span>
               </div>
-              <span class="text-buap-celeste text-lg font-bold">×</span>
-              <div class="text-center">
-                <div class="text-2xl font-extrabold text-buap-celeste tabular-nums">{{ config.num_versions }}</div>
-                <div class="text-[10px] text-sky-200">versiones</div>
+              <div class="w-px self-stretch bg-white/15"></div>
+              <div class="flex items-baseline gap-2">
+                <span class="text-xs text-sky-200 font-medium">Versiones:</span>
+                <span class="text-2xl font-extrabold text-buap-celeste tabular-nums font-mono">{{ config.num_versions }}</span>
               </div>
             </div>
           </div>
@@ -1156,15 +1074,7 @@
                       <h3 class="text-base font-bold text-slate-900">
                         ¿Cuántas preguntas quieres sacar de cada tema?
                       </h3>
-                      <button
-                        type="button"
-                        @click="openHelp('versions_and_shuffle')"
-                        class="help-dot"
-                        data-tip="Ver guía visual de esta sección"
-                        aria-label="Ver guía visual de esta sección"
-                      >
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                      </button>
+
                     </div>
                     <p class="text-xs text-slate-500 mt-0.5">
                       Mueve la barra en cada tema para decidir cuántas preguntas incluirá cada examen.
@@ -1226,15 +1136,7 @@
                   <h3 class="text-base font-bold text-slate-900">
                     ¿Cuántas versiones diferentes necesitas?
                   </h3>
-                  <button
-                    type="button"
-                    @click="openHelp('versions_and_shuffle')"
-                    class="help-dot tip-left"
-                    data-tip="Ver guía visual de esta sección"
-                    aria-label="Ver guía visual de esta sección"
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                  </button>
+
                 </div>
                 <p class="text-xs text-slate-500 mt-1">
                   De 1 a 30 versiones (Caso #001, Caso #002...). Con 30 cubres de sobra cualquier grupo.
@@ -1308,48 +1210,9 @@
               </div>
             </div>
           </div>
-
-          <!-- Hoja de Vista Previa en Vivo (paper-sheet) también disponible en el Paso 2 -->
-          <div id="livePreviewStep2" class="paper-sheet rounded-2xl p-6 space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-              <div>
-                <h4 class="text-sm font-bold text-slate-900">Hoja de vista previa en vivo</h4>
-                <p class="text-xs text-slate-500">Muestra de cómo se verán tus preguntas seleccionadas, fórmulas, imágenes e incisos en el examen impreso.</p>
-              </div>
-              <span class="text-xs font-mono font-bold text-buap-navy bg-buap-light px-2.5 py-1 rounded-lg tabular-nums">
-                Caso #001 · {{ totalSelectedQuestions }} preguntas
-              </span>
-            </div>
-
-            <div class="space-y-4">
-              <div
-                v-for="(q, previewIdx) in previewQuestions"
-                :key="'s2-' + q.id"
-                class="text-xs space-y-1.5"
-              >
-                <div class="font-bold text-slate-900 whitespace-pre-line">{{ previewIdx + 1 }}. {{ q.stem }} <span class="text-[11px] font-normal text-slate-400 ml-1">[{{ q.topic }}]</span></div>
-
-                <question-extras :q="q" variant="paper"></question-extras>
-
-                <div v-if="q.type === 'multiple_choice'" class="pl-4 space-y-1 text-slate-700">
-                  <div v-for="(opt, oIdx) in q.options" :key="oIdx">
-                    <strong>{{ optionLetters[oIdx].toLowerCase() }})</strong> {{ opt }}
-                  </div>
-                </div>
-
-                <div v-else-if="q.type === 'true_false'" class="pl-4 text-slate-700">
-                  ( &nbsp;&nbsp;&nbsp; ) <strong>Verdadero</strong> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ( &nbsp;&nbsp;&nbsp; ) <strong>Falso</strong>
-                </div>
-
-                <div v-else-if="!(q.sub_items && q.sub_items.filter(s => s && s.trim()).length)" class="pl-4 space-y-2 pt-1">
-                  <div v-for="n in Math.min(q.open_lines || 3, 3)" :key="n" class="border-b border-dotted border-slate-400 h-3"></div>
-                </div>
-              </div>
-            </div>
-          </div>
         </section>
 
-        <!-- ================================================================= -->
+        <!-- ================================================================= --> -->
         <!-- ETAPA 03: DISEÑO Y DESCARGA (ESCENARIO DIVIDIDO CON HOJA EN VIVO) -->
         <!-- ================================================================= -->
         <section v-if="currentStep === 3" class="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
@@ -1360,15 +1223,7 @@
             <div id="sheetStylePanel" class="studio-card rounded-2xl p-5 space-y-3.5">
               <div class="flex items-center justify-between gap-2">
                 <h3 class="text-sm font-bold text-slate-900">1. Elige el diseño de la hoja</h3>
-                <button
-                  type="button"
-                  @click="openHelp('design_and_export')"
-                  class="help-dot tip-left"
-                  data-tip="Ver guía visual de esta sección"
-                  aria-label="Ver guía visual de esta sección"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                </button>
+
               </div>
 
               <div class="space-y-2.5">
@@ -1484,15 +1339,7 @@
             <div id="exportFormatsPanel" class="studio-card rounded-2xl p-5 space-y-4">
               <div class="flex items-center justify-between gap-2">
                 <h3 class="text-sm font-bold text-slate-900">3. ¿En qué formato quieres descargarlos?</h3>
-                <button
-                  type="button"
-                  @click="openHelp('design_and_export')"
-                  class="help-dot tip-left"
-                  data-tip="Ver guía visual de esta sección"
-                  aria-label="Ver guía visual de esta sección"
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                </button>
+
               </div>
 
               <div class="grid grid-cols-2 gap-2.5">
@@ -1626,13 +1473,13 @@
                   :key="q.id"
                   class="text-xs space-y-1.5"
                 >
-                  <div class="font-bold text-slate-900 whitespace-pre-line">{{ previewIdx + 1 }}. {{ q.stem }} <span class="text-[11px] font-normal text-slate-400 ml-1">[{{ q.topic }}]</span></div>
+                  <div class="font-bold text-slate-900 whitespace-pre-line"><span v-html="(previewIdx + 1) + '. ' + formatMathText(q.stem)"></span> <span class="text-[11px] font-normal text-slate-400 ml-1">[{{ q.topic }}]</span></div>
 
                   <question-extras :q="q" variant="paper"></question-extras>
 
                   <div v-if="q.type === 'multiple_choice'" class="pl-4 space-y-1 text-slate-700">
                     <div v-for="(opt, oIdx) in q.options" :key="oIdx">
-                      <strong>{{ optionLetters[oIdx].toLowerCase() }})</strong> {{ opt }}
+                      <strong>{{ optionLetters[oIdx].toLowerCase() }})</strong> <span v-html="formatMathText(opt)"></span>
                     </div>
                   </div>
 
@@ -1681,15 +1528,7 @@
             <h3 class="text-base font-extrabold text-slate-900">Escribe la pregunta y agrega lo que necesite</h3>
           </div>
           <div class="flex items-center gap-2">
-            <button
-              type="button"
-              @click="openHelp('question_editor_and_math')"
-              class="help-dot tip-left"
-              data-tip="Ver guía visual de esta sección"
-              aria-label="Ver guía visual de esta sección"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            </button>
+
             <button @click="closeQuestionModal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500 flex items-center justify-center" title="Cerrar">
               <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
@@ -1891,10 +1730,17 @@
             <input ref="questionImageInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" @change="handleQuestionImage" />
 
             <div>
-              <label class="block text-xs font-bold text-slate-800 mb-1">Texto de apoyo, lectura o pie de figura (opcional)</label>
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <label class="block text-xs font-bold text-slate-800">Texto de apoyo, lectura o pie de figura (opcional)</label>
+                <span
+                  class="text-[11px] font-mono tabular-nums"
+                  :class="(draft.image_caption || '').length >= 1200 ? 'text-rose-600 font-bold' : 'text-slate-500'"
+                >{{ (draft.image_caption || '').length }} / 1200 caracteres</span>
+              </div>
               <textarea
                 v-model="draft.image_caption"
                 rows="3"
+                maxlength="1200"
                 placeholder="Ej. Figura 1. Diagrama de bloques del sistema.  O una lectura breve que el alumno debe leer antes de responder."
                 class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-buap-celeste leading-relaxed"
               ></textarea>
@@ -1905,10 +1751,10 @@
           <div class="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2">
             <div class="text-[11px] font-semibold text-slate-500">Así se verá en el examen</div>
             <div class="bg-white rounded-lg border border-slate-200 p-4 text-xs space-y-1.5">
-              <div class="font-bold text-slate-900 whitespace-pre-line">1. {{ draft.stem || 'Tu pregunta aparecerá aquí.' }}</div>
+              <div class="font-bold text-slate-900 whitespace-pre-line" v-html="'1. ' + (draft.stem ? formatMathText(draft.stem) : 'Tu pregunta aparecerá aquí.')"></div>
               <question-extras :q="draft" variant="paper"></question-extras>
               <div v-if="draft.type === 'multiple_choice'" class="pl-4 space-y-0.5 text-slate-700">
-                <div v-for="(opt, oIdx) in draft.options" :key="oIdx"><strong>{{ optionLetters[oIdx].toLowerCase() }})</strong> {{ opt }}</div>
+                <div v-for="(opt, oIdx) in draft.options" :key="oIdx"><strong>{{ optionLetters[oIdx].toLowerCase() }})</strong> <span v-html="formatMathText(opt)"></span></div>
               </div>
               <div v-else-if="draft.type === 'true_false'" class="pl-4 text-slate-700">( &nbsp;&nbsp; ) <strong>Verdadero</strong> &nbsp;&nbsp;&nbsp; ( &nbsp;&nbsp; ) <strong>Falso</strong></div>
             </div>
@@ -2136,15 +1982,7 @@
             </p>
           </div>
           <div class="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              @click="openHelp('study_doc_generator')"
-              class="help-dot help-dot-dark tip-left"
-              data-tip="Ver guía visual de esta sección"
-              aria-label="Ver guía visual de esta sección"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            </button>
+
             <button
               type="button"
               :disabled="isGeneratingStudy"
@@ -2382,184 +2220,62 @@
     </div>
 
     <!-- ======================================================================= -->
-    <!-- MODAL: CENTRO DE GUÍAS INTERACTIVAS ILUSTRADAS (helpGuideModal)         -->
+    <!-- MODAL: CONFIRMAR ANTES DE SOBRESCRIBIR O BORRAR (confirmActionModal)    -->
     <!-- ======================================================================= -->
     <div
-      v-if="helpModalOpen"
-      id="helpGuideModal"
-      class="fixed inset-0 z-50 modal-backdrop flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto"
-      @click.self="closeHelp"
-      @keydown.esc="closeHelp"
+      v-if="confirmDialog.open"
+      id="confirmActionModal"
+      class="fixed inset-0 z-[60] modal-backdrop flex items-center justify-center p-4"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="confirmActionTitle"
+      @click.self="closeConfirm"
+      @keydown.esc="closeConfirm"
     >
-      <div class="bg-white rounded-2xl w-full max-w-5xl shadow-2xl border border-slate-200 my-4 flex flex-col max-h-[94vh]">
-        <!-- Cabecera -->
-        <div class="rail-pattern text-white px-6 py-4 rounded-t-2xl flex items-center justify-between gap-4">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-white/15 border border-white/20 text-buap-celeste flex items-center justify-center shrink-0">
-              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10"/>
-                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
-                <line x1="12" y1="17" x2="12.01" y2="17"/>
-              </svg>
-            </div>
-            <div>
-              <div class="text-[10.5px] font-mono uppercase tracking-[0.14em] text-buap-celeste font-semibold">
-                Guías visuales paso a paso · {{ activeHelpGuide.category }}
-              </div>
-              <h3 class="text-base sm:text-lg font-extrabold text-white leading-snug">
-                {{ activeHelpGuide.title }}
-              </h3>
-            </div>
+      <div class="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden">
+        <div class="p-6 flex items-start gap-4">
+          <div
+            class="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+            :class="confirmDialog.danger ? 'bg-rose-50 text-rose-600' : 'bg-buap-light text-buap-navy'"
+          >
+            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+              <line x1="12" y1="9" x2="12" y2="13"/>
+              <line x1="12" y1="17" x2="12.01" y2="17"/>
+            </svg>
           </div>
+          <div class="min-w-0">
+            <h3 id="confirmActionTitle" class="text-base font-extrabold text-slate-900">{{ confirmDialog.title }}</h3>
+            <p class="text-sm text-slate-600 mt-1.5 leading-relaxed break-words">{{ confirmDialog.message }}</p>
+          </div>
+        </div>
+        <div class="px-6 py-4 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2.5">
           <button
             type="button"
-            @click="closeHelp"
-            class="w-8 h-8 rounded-lg hover:bg-white/10 text-sky-100 flex items-center justify-center shrink-0"
-            title="Cerrar guía"
+            @click="closeConfirm"
+            class="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 transition"
           >
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            Cancelar
           </button>
-        </div>
-
-        <!-- Cuerpo con Pestañas de las 7 Guías + Maqueta Interactiva + Pasos -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 flex-1 min-h-0 overflow-hidden">
-          <!-- Navegación Lateral / Superior de las 7 Guías -->
-          <div class="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-200 bg-slate-50/80 p-3 sm:p-4 overflow-y-auto space-y-1.5 max-h-48 lg:max-h-none">
-            <div class="text-[10.5px] font-mono uppercase tracking-[0.12em] text-slate-400 font-semibold px-2 pb-1">
-              Elige qué sección quieres ver ({{ helpGuideList.length }} guías)
-            </div>
-            <button
-              v-for="(g, gIdx) in helpGuideList"
-              :key="g.id"
-              type="button"
-              @click="activeHelpKey = g.id"
-              class="w-full text-left p-2.5 rounded-xl border transition flex items-start gap-2.5"
-              :class="activeHelpKey === g.id
-                ? 'bg-buap-navy text-white border-buap-navy shadow-sm'
-                : 'bg-white hover:bg-buap-light/40 text-slate-700 border-slate-200/80'"
-            >
-              <span
-                class="w-6 h-6 rounded-lg font-mono text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 tabular-nums"
-                :class="activeHelpKey === g.id ? 'bg-buap-celeste text-white' : 'bg-slate-100 text-buap-navy'"
-              >
-                0{{ gIdx + 1 }}
-              </span>
-              <div class="min-w-0 flex-1">
-                <div
-                  class="text-[10px] font-mono uppercase tracking-wider"
-                  :class="activeHelpKey === g.id ? 'text-sky-200' : 'text-buap-celeste font-semibold'"
-                >
-                  {{ g.category }}
-                </div>
-                <div class="text-xs font-bold leading-snug line-clamp-2">
-                  {{ g.title }}
-                </div>
-              </div>
-            </button>
-          </div>
-
-          <!-- Panel Principal: Maqueta Ilustrada + Pasos numerados + Botón Señalar en pantalla -->
-          <div class="lg:col-span-8 p-5 sm:p-6 overflow-y-auto space-y-5">
-            <div>
-              <p class="text-xs text-slate-600 leading-relaxed">
-                {{ activeHelpGuide.subtitle }}
-              </p>
-            </div>
-
-            <!-- Maqueta Interactiva Ilustrada de la pantalla -->
-            <div class="help-mockup-frame rounded-2xl border border-slate-200 p-3 sm:p-4 overflow-x-auto">
-              <div v-html="activeHelpGuide.mockupHtml"></div>
-            </div>
-
-            <!-- Pasos explicados de forma humana -->
-            <div class="space-y-2.5">
-              <div class="text-xs font-extrabold text-slate-900 uppercase tracking-wide font-mono">
-                Paso a paso cómo usarlo
-              </div>
-              <div class="grid grid-cols-1 gap-2.5">
-                <div
-                  v-for="step in activeHelpGuide.steps"
-                  :key="step.num"
-                  class="p-3.5 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-buap-celeste/60 transition"
-                >
-                  <div class="flex items-start gap-3">
-                    <span class="w-7 h-7 rounded-full bg-buap-celeste text-white font-mono font-extrabold text-xs flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
-                      {{ step.num }}
-                    </span>
-                    <div>
-                      <div class="text-xs font-bold text-slate-900">{{ step.title }}</div>
-                      <div class="text-xs text-slate-600 mt-0.5 leading-relaxed">{{ step.desc }}</div>
-                    </div>
-                  </div>
-                  <button
-                    v-if="step.targetSelector"
-                    type="button"
-                    @click="locateInScreen(step.targetSelector)"
-                    class="px-3 py-1.5 rounded-lg border border-buap-celeste/50 bg-buap-light/40 hover:bg-buap-navy hover:text-white hover:border-buap-navy text-buap-navy text-[11px] font-bold transition inline-flex items-center gap-1.5 shrink-0 self-end sm:self-center"
-                  >
-                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <circle cx="12" cy="12" r="10"/>
-                      <circle cx="12" cy="12" r="3"/>
-                    </svg>
-                    <span>Señalar dónde está en mi pantalla</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Consejo práctico para el profesor -->
-            <div v-if="activeHelpGuide.tip" class="rounded-xl bg-buap-light/60 border border-buap-celeste/40 p-4 flex items-start gap-3">
-              <div class="w-7 h-7 rounded-lg bg-buap-navy text-buap-celeste flex items-center justify-center shrink-0 mt-0.5">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="12" cy="12" r="10"/>
-                  <line x1="12" y1="16" x2="12" y2="12"/>
-                  <line x1="12" y1="8" x2="12.01" y2="8"/>
-                </svg>
-              </div>
-              <div class="text-xs text-slate-700 leading-relaxed">
-                <strong class="text-buap-navy">Consejo práctico:</strong> {{ activeHelpGuide.tip }}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Pie del modal de ayuda -->
-        <div class="px-6 py-3.5 border-t border-slate-100 bg-slate-50/70 rounded-b-2xl flex flex-wrap items-center justify-between gap-3">
-          <span class="text-[11px] text-slate-500">
-            Puedes abrir estas guías cuando quieras tocando el botón <strong>?</strong> de cualquier bloque.
-          </span>
-          <div class="flex items-center gap-2">
-            <button
-              v-if="activeHelpGuide.steps && activeHelpGuide.steps[0] && activeHelpGuide.steps[0].targetSelector"
-              type="button"
-              @click="locateInScreen(activeHelpGuide.steps[0].targetSelector)"
-              class="px-3.5 py-2 rounded-xl border border-buap-celeste bg-white hover:bg-buap-light/50 text-buap-navy text-xs font-bold transition inline-flex items-center gap-1.5"
-            >
-              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10"/>
-                <circle cx="12" cy="12" r="3"/>
-              </svg>
-              <span>Señalar dónde está en mi pantalla</span>
-            </button>
-            <button
-              type="button"
-              @click="closeHelp"
-              class="btn-cta-navy px-5 py-2 rounded-xl text-xs font-bold"
-            >
-              Entendido, volver a mi examen
-            </button>
-          </div>
+          <button
+            type="button"
+            @click="acceptConfirm"
+            class="px-4 py-2 rounded-xl text-xs font-bold text-white transition"
+            :class="confirmDialog.danger ? 'bg-rose-600 hover:bg-rose-700' : 'bg-buap-navy hover:bg-buap-darker'"
+          >
+            {{ confirmDialog.confirmLabel }}
+          </button>
         </div>
       </div>
     </div>
   </div>
 
-  <script src="/help_guide_assets.js"></script>
   <script>
     const { createApp, ref, reactive, computed, watch, onMounted, nextTick } = Vue;
 
-    const STORAGE_KEY = 'buap_exam_generator_state_v3';
-    const LEGACY_STORAGE_KEYS = ['buap_exam_generator_state_v2'];
+    const STORAGE_KEY = 'buap_exam_generator_state_v4';
+    // Sin migrar sesiones viejas: la app siempre abre limpia (0 preguntas).
+    const LEGACY_STORAGE_KEYS = [];
     const SAVED_EXAMS_KEY = 'buap_saved_exams_library_v1';
     const MAX_VERSIONS = 30;
 
@@ -2595,10 +2311,13 @@
       if (!rawInput || !String(rawInput).trim()) return '';
       let s = escapeHtml(String(rawInput).trim())
         .replace(/^\$\$?|\$\$?$/g, '')
-        .replace(/\\left\s*([(\[\{|])/g, '$1')
-        .replace(/\\right\s*([)\]\}|])/g, '$1')
-        .replace(/\\text\{([^{}]*)\}/g, '$1')
-        .replace(/\\mathrm\{([^{}]*)\}/g, '$1');
+        // Espacios de LaTeX: \, \; \: \quad \qquad "\ " -> espacio; \! -> nada
+        .replace(/\\(?:qquad|quad)(?![a-zA-Z])/g, ' ')
+        .replace(/\\[,;: ]/g, ' ')
+        .replace(/\\!/g, '')
+        .replace(/\\left(?![a-zA-Z])\s*\.?/g, '')
+        .replace(/\\right(?![a-zA-Z])\s*\.?/g, '')
+        .replace(/\\(?:text|mathrm|mathbf|mathit)\{([^{}]*)\}/g, '$1');
 
       // Reemplazar comandos LaTeX largos primero
       const keys = Object.keys(LATEX_SYMBOLS).sort((a, b) => b.length - a.length);
@@ -2629,7 +2348,17 @@
 
       // Limpiar llaves sobrantes
       s = s.replace(/[{}]/g, '');
-      return s;
+      // Jamás mostrar una diagonal invertida: comandos no reconocidos -> su nombre, y \ suelta -> nada
+      s = s.replace(/\\([a-zA-Z]+)/g, '$1').replace(/\\/g, '');
+      return s.replace(/ {2,}/g, ' ');
+    };
+
+    // Formatea texto libre (enunciados, opciones, incisos) que pueda traer fórmulas LaTeX sueltas
+    const formatMathText = (rawInput) => {
+      const raw = String(rawInput == null ? '' : rawInput);
+      if (!raw) return '';
+      if (!/\\[a-zA-Z,;:!{}\[\]() ]|\$[^$]+\$/.test(raw)) return escapeHtml(raw);
+      return renderMath(raw.replace(/\$([^$]+)\$/g, '$1')).replace(/^\$+|\$+$/g, '');
     };
 
     // Normalizar inciso individual: garantiza prefijo a), b), c) limpio
@@ -2733,8 +2462,11 @@
             />
             <figcaption
               v-if="q.image_caption && q.image_caption.trim()"
-              class="text-xs text-slate-600 whitespace-pre-line leading-relaxed"
-              :class="q.image_base64 && variant === 'paper' ? 'text-center italic text-[11px]' : ''"
+              class="text-xs text-slate-600 whitespace-pre-line leading-relaxed break-words [overflow-wrap:anywhere]"
+              :class="[
+                q.image_base64 && variant === 'paper' ? 'text-center italic text-[11px]' : '',
+                variant === 'card' ? 'max-h-32 overflow-y-auto pr-1' : ''
+              ]"
             >{{ q.image_caption }}</figcaption>
           </figure>
 
@@ -2780,51 +2512,46 @@
 
         const questions = ref([]);
 
-        // Catálogo de las 5 materias de ejemplo (Punto 2 y Punto 7)
+        // Único examen de muestra: trae todos los tipos de pregunta
         const sampleSubjects = ref([
           {
-            id: 'computacion',
-            name: 'Computación (Sistemas Operativos)',
-            subject: 'Sistemas Operativos I',
-            faculty: 'Facultad de Ciencias de la Computación',
-            question_count: 18,
-            icon: '<rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>'
-          },
-          {
-            id: 'matematicas',
-            name: 'Matemáticas y Álgebra',
-            subject: 'Matemáticas y Álgebra Universitaria',
-            faculty: 'Facultad de Ciencias Físico Matemáticas',
-            question_count: 12,
-            icon: '<line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>'
-          },
-          {
-            id: 'quimica',
-            name: 'Química General',
-            subject: 'Química General e Inorgánica',
-            faculty: 'Facultad de Ciencias Químicas',
-            question_count: 12,
-            icon: '<path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/><line x1="5.52" y1="16" x2="18.48" y2="16"/>'
-          },
-          {
-            id: 'fisica',
-            name: 'Física y Sistemas de Control',
-            subject: 'Física y Sistemas de Control',
-            faculty: 'Facultad de Ciencias de la Electrónica',
-            question_count: 12,
-            icon: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>'
-          },
-          {
-            id: 'espanol',
-            name: 'Español y Redacción',
-            subject: 'Español y Redacción Académica',
-            faculty: 'Facultad de Filosofía y Letras',
-            question_count: 12,
-            icon: '<path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/>'
+            id: 'muestra',
+            name: 'Examen de muestra (todos los tipos de preguntas)',
+            subject: 'Examen de muestra',
+            faculty: 'Benemérita Universidad Autónoma de Puebla',
+            question_count: 7,
+            icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/>'
           }
         ]);
 
         const railSampleChoice = ref('');
+
+        // Ventana de confirmación antes de sobrescribir o borrar
+        const confirmDialog = reactive({
+          open: false,
+          title: '',
+          message: '',
+          confirmLabel: 'Sí, continuar',
+          danger: true,
+          onConfirm: null
+        });
+        const askConfirm = ({ title = 'Confirmar', message = '', confirmLabel = 'Sí, continuar', danger = true, onConfirm = null } = {}) => {
+          confirmDialog.title = title;
+          confirmDialog.message = message;
+          confirmDialog.confirmLabel = confirmLabel;
+          confirmDialog.danger = danger;
+          confirmDialog.onConfirm = onConfirm;
+          confirmDialog.open = true;
+        };
+        const closeConfirm = () => {
+          confirmDialog.open = false;
+          confirmDialog.onConfirm = null;
+        };
+        const acceptConfirm = () => {
+          const fn = confirmDialog.onConfirm;
+          closeConfirm();
+          if (typeof fn === 'function') fn();
+        };
 
         const defaultConfig = () => ({
           num_versions: 4,
@@ -3088,36 +2815,14 @@
           } catch (e) {
             console.warn('Error consultando /api/health:', e);
           }
-
-          // Consultar catálogo de materias si el backend lo expone
-          try {
-            const catRes = await fetch('/api/sample-banks');
-            if (catRes.ok) {
-              const catData = await catRes.json();
-              const list = Array.isArray(catData) ? catData : (catData.subjects || catData.banks || []);
-              if (list.length > 0) {
-                const iconById = Object.fromEntries(sampleSubjects.value.map(s => [s.id, s.icon]));
-                sampleSubjects.value = list.map(item => ({
-                  id: item.id,
-                  name: item.name || item.subject || item.id,
-                  subject: item.subject || item.name || item.id,
-                  faculty: item.faculty || 'Benemérita Universidad Autónoma de Puebla',
-                  question_count: item.question_count || 12,
-                  icon: iconById[item.id] || iconById.computacion
-                }));
-              }
-            }
-          } catch (e) {
-            // Mantener catálogo local por defecto
-          }
         });
 
         // ---------------------------------------------------------------------
-        // Ejemplos por materia y acciones claras de reinicio (Puntos 2 y 7)
+        // Examen de muestra único y acciones claras de reinicio
         // ---------------------------------------------------------------------
-        const loadSampleBank = async (subjectId = 'computacion', silent = false) => {
+        const loadSampleBank = async (subjectId = 'muestra', silent = false) => {
           if (isGeneratingStudy.value) return;
-          const chosenId = subjectId || 'computacion';
+          const chosenId = subjectId || 'muestra';
           isLoading.value = true;
           try {
             const res = await fetch(`/api/sample-bank?subject=${encodeURIComponent(chosenId)}`);
@@ -3148,7 +2853,7 @@
         };
 
         // Alias retrocompatible
-        const loadDemoBank = (silent = false) => loadSampleBank('computacion', silent);
+        const loadDemoBank = (silent = false) => loadSampleBank('muestra', silent);
 
         const onRailSampleChosen = () => {
           if (railSampleChoice.value) {
@@ -3158,6 +2863,16 @@
 
         const clearQuestionsOnly = () => {
           if (isGeneratingStudy.value) return;
+          askConfirm({
+            title: 'Vaciar preguntas',
+            message: `¿Seguro que quieres vaciar las preguntas actuales? Se quitarán las ${questions.value.length} preguntas de la lista (tu encabezado se conservará).`,
+            confirmLabel: 'Sí, vaciar preguntas',
+            danger: true,
+            onConfirm: doClearQuestionsOnly
+          });
+        };
+
+        const doClearQuestionsOnly = () => {
           questions.value = [];
           config.questions_per_topic = {};
           lastUploadedFilename.value = '';
@@ -3171,6 +2886,16 @@
 
         const startFromScratch = () => {
           if (isGeneratingStudy.value) return;
+          askConfirm({
+            title: 'Nuevo desde cero',
+            message: '¿Seguro que quieres empezar un examen nuevo desde cero? Se borrarán todas las preguntas actuales y se limpiarán los datos del encabezado.',
+            confirmLabel: 'Sí, empezar desde cero',
+            danger: true,
+            onConfirm: doStartFromScratch
+          });
+        };
+
+        const doStartFromScratch = () => {
           questions.value = [];
           Object.assign(config, blankConfig());
           lastUploadedFilename.value = '';
@@ -3183,7 +2908,7 @@
           showNotify('info', 'Listo: examen nuevo desde cero. Sube tu plantilla o escribe tu primera pregunta.');
         };
 
-        const resetAllState = () => startFromScratch();
+        const resetAllState = () => doStartFromScratch();
 
         // ---------------------------------------------------------------------
         // Subida y lectura de archivo de preguntas
@@ -3630,6 +3355,18 @@
         };
 
         const updateLibraryEntry = (id) => {
+          const entry = savedExams.value.find(e => e.id === id);
+          if (!entry || questions.value.length === 0) return;
+          askConfirm({
+            title: 'Actualizar examen guardado',
+            message: `¿Seguro que quieres sobrescribir «${entry.name}» con las preguntas y datos que tienes abiertos ahorita? Esta acción reemplazará la versión anterior.`,
+            confirmLabel: 'Sí, sobrescribir',
+            danger: true,
+            onConfirm: () => doUpdateLibraryEntry(id)
+          });
+        };
+
+        const doUpdateLibraryEntry = (id) => {
           const idx = savedExams.value.findIndex(e => e.id === id);
           if (idx === -1 || questions.value.length === 0) return;
           savedExams.value[idx] = {
@@ -3662,6 +3399,18 @@
         };
 
         const deleteLibraryEntry = (id) => {
+          const entry = savedExams.value.find(e => e.id === id);
+          if (!entry) return;
+          askConfirm({
+            title: 'Eliminar examen guardado',
+            message: `¿Seguro que quieres eliminar «${entry.name}» de tus exámenes guardados?`,
+            confirmLabel: 'Sí, eliminar',
+            danger: true,
+            onConfirm: () => doDeleteLibraryEntry(id)
+          });
+        };
+
+        const doDeleteLibraryEntry = (id) => {
           const orig = savedExams.value.find(e => e.id === id);
           savedExams.value = savedExams.value.filter(e => e.id !== id);
           if (activeLibraryId.value === id) activeLibraryId.value = null;
@@ -3944,8 +3693,7 @@
             mockupHtml: '<div class="p-4 rounded-xl bg-white border border-slate-200 text-xs text-slate-700 font-semibold">Barras por tema y selector de 1 a 30 versiones</div>',
             steps: [
               { num: 1, title: 'Ajusta cuántas preguntas entran por tema', desc: 'Mueve la barra de cada tema para elegir cuántas preguntas saldrán en cada examen.', targetSelector: '#topicSelectionPanel' },
-              { num: 2, title: 'Elige cuántas versiones distintas necesitas', desc: 'Selecciona entre 1 y 30 versiones y activa la mezcla de preguntas e incisos.', targetSelector: '#versionsPanel' },
-              { num: 3, title: 'Revisa la hoja de vista previa', desc: 'Comprueba abajo cómo lucen las preguntas seleccionadas en la hoja.', targetSelector: '#livePreviewStep2' }
+              { num: 2, title: 'Elige cuántas versiones distintas necesitas', desc: 'Selecciona entre 1 y 30 versiones y activa la mezcla de preguntas e incisos.', targetSelector: '#versionsPanel' }
             ],
             tip: 'La Clave Maestra registra la respuesta correcta exacta de cada versión.'
           },
@@ -3966,12 +3714,11 @@
             id: 'saved_library_and_rail',
             category: 'Menú lateral · Tus exámenes',
             title: 'Guardar mis exámenes en la página, vaciar preguntas o empezar de cero',
-            subtitle: 'Administra tus exámenes guardados, prueba ejemplos por materia o limpia tu área de trabajo.',
+            subtitle: 'Administra tus exámenes guardados o limpia tu área de trabajo.',
             mockupHtml: '<div class="p-4 rounded-xl bg-white border border-slate-200 text-xs text-slate-700 font-semibold">Panel Tu examen actual y biblioteca Mis exámenes guardados</div>',
             steps: [
-              { num: 1, title: 'Probar ejemplo de una materia', desc: 'Carga un examen muestra de Computación, Matemáticas, Química, Física o Español.', targetSelector: '#railSampleSelect, #currentExamCard' },
-              { num: 2, title: 'Vaciar preguntas o Nuevo desde cero', desc: '"Vaciar preguntas" conserva tu encabezado; "Nuevo desde cero" limpia todo.', targetSelector: '#btnClearQuestions, #currentExamCard' },
-              { num: 3, title: 'Mis exámenes guardados', desc: 'Guarda varios exámenes completos en el navegador o descárgalos en un respaldo .json.', targetSelector: '#btnOpenLibrary, #currentExamCard' }
+              { num: 1, title: 'Vaciar preguntas o Nuevo desde cero', desc: '"Vaciar preguntas" conserva tu encabezado; "Nuevo desde cero" limpia todo.', targetSelector: '#btnClearQuestions, #currentExamCard' },
+              { num: 2, title: 'Mis exámenes guardados', desc: 'Guarda varios exámenes completos en el navegador o descárgalos en un respaldo .json.', targetSelector: '#btnOpenLibrary, #currentExamCard' }
             ],
             tip: 'Guarda cada parcial en "Mis exámenes guardados" para reutilizarlo el próximo semestre.'
           }
@@ -4019,8 +3766,7 @@
           const s = String(selector || '');
           if (
             s.includes('#topicSelectionPanel') ||
-            s.includes('#versionsPanel') ||
-            s.includes('#livePreviewStep2')
+            s.includes('#versionsPanel')
           ) {
             return 2;
           }
@@ -4181,6 +3927,11 @@
           questions,
           sampleSubjects,
           railSampleChoice,
+          confirmDialog,
+          askConfirm,
+          closeConfirm,
+          acceptConfirm,
+          formatMathText,
           config,
           clampVersions,
           topicsMap,

@@ -91,6 +91,104 @@ def _pdf_unescape(s: bytes) -> str:
     return _decode_text_bytes(s)
 
 
+_PDF_TEXT_SHOW_OPS = {b"Tj", b"TJ", b"'", b'"'}
+_PDF_LINE_OPS = {b"Td", b"TD", b"T*", b"Tm"}
+_PDF_TOKEN_STOP = frozenset(b" \t\r\n\x0c\x00()<>[]{}%")
+
+
+def _pdf_decode_hex(hex_bytes: bytes) -> str:
+    h = re.sub(rb"\s+", b"", hex_bytes)
+    if not h or not re.fullmatch(rb"[0-9A-Fa-f]+", h):
+        return ""
+    if len(h) % 2 == 1:
+        h += b"0"
+    raw = bytes.fromhex(h.decode("ascii"))
+    if raw.startswith(b"\xfe\xff") and len(raw) > 2:
+        try:
+            s = raw[2:].decode("utf-16-be")
+            return s if all(ch.isprintable() or ch in "\n\r\t" for ch in s) else ""
+        except Exception:
+            return ""
+    if any(b < 32 and b not in (9, 10, 13) for b in raw):
+        return ""
+    return _decode_text_bytes(raw)
+
+
+def _pdf_text_block(block: bytes) -> str:
+    """
+    Recorre un bloque BT...ET como lo haria un lector de PDF: solo el contenido de las cadenas
+    literales `(...)` o hexadecimales legibles `<...>` se considera texto. Los operadores
+    (Td, TD, Tj, TJ, Tf, Tm, T*, cm, rg, RG...) y sus operandos numericos jamas se agregan.
+    """
+    out: List[str] = []
+    pending: List[str] = []
+    n = len(block)
+    i = 0
+    in_array = False
+    while i < n:
+        c = block[i:i + 1]
+        if c in (b" ", b"\t", b"\r", b"\n", b"\x0c", b"\x00"):
+            i += 1
+        elif c == b"(":
+            depth, j, buf = 1, i + 1, bytearray()
+            while j < n and depth:
+                ch = block[j:j + 1]
+                if ch == b"\\" and j + 1 < n:
+                    buf += block[j:j + 2]
+                    j += 2
+                    continue
+                if ch == b"(":
+                    depth += 1
+                elif ch == b")":
+                    depth -= 1
+                    if not depth:
+                        break
+                buf += ch
+                j += 1
+            pending.append(_pdf_unescape(bytes(buf)))
+            i = j + 1
+        elif c == b"<":
+            if block[i:i + 2] == b"<<":
+                end = block.find(b">>", i + 2)
+                i = n if end < 0 else end + 2
+            else:
+                end = block.find(b">", i + 1)
+                hex_part = block[i + 1:n if end < 0 else end]
+                decoded_hex = _pdf_decode_hex(hex_part)
+                if decoded_hex:
+                    pending.append(decoded_hex)
+                i = n if end < 0 else end + 1
+        elif c == b"[":
+            in_array = True
+            i += 1
+        elif c == b"]":
+            in_array = False
+            i += 1
+        elif c == b"%":
+            end = block.find(b"\n", i)
+            i = n if end < 0 else end + 1
+        elif c in (b")", b">", b"{", b"}"):
+            i += 1
+        else:
+            j = i + 1
+            while j < n and block[j] not in _PDF_TOKEN_STOP:
+                j += 1
+            tok = block[i:j]
+            i = j
+            if in_array and re.fullmatch(rb"-?\d+(?:\.\d+)?", tok):
+                if float(tok) < -180 and pending:  # kerning grande = espacio entre palabras
+                    pending.append(" ")
+            elif tok in _PDF_TEXT_SHOW_OPS:
+                out.append("".join(pending))
+                pending = []
+            elif tok in _PDF_LINE_OPS:
+                out.append("\n")
+                pending = []
+            else:
+                pending = []  # Tf, cm, rg, RG, w... y sus operandos: se ignoran
+    return "".join(out)
+
+
 def _extract_pdf_fallback(data: bytes) -> str:
     """Extractor basico de texto para PDFs simples (streams Flate + operadores Tj/TJ)."""
     chunks: List[str] = []
@@ -115,18 +213,8 @@ def _extract_pdf_fallback(data: bytes) -> str:
                 continue
         if b"BT" not in raw:
             continue
-        for bt in re.finditer(rb"BT(.*?)ET", raw, re.DOTALL):
-            block = bt.group(1)
-            line_parts: List[str] = []
-            for op in re.finditer(rb"\[(.*?)\]\s*TJ|\((.*?)(?<!\\)\)\s*(?:Tj|'|\")|T\*|\bTd\b|\bTD\b", block, re.DOTALL):
-                tok = op.group(0)
-                if op.group(1) is not None:
-                    line_parts.append("".join(_pdf_unescape(s) for s in re.findall(rb"\((.*?)(?<!\\)\)", op.group(1), re.DOTALL)))
-                elif op.group(2) is not None:
-                    line_parts.append(_pdf_unescape(op.group(2)))
-                elif tok in (b"T*", b"Td", b"TD"):
-                    line_parts.append("\n")
-            chunks.append("".join(line_parts))
+        for bt in re.finditer(rb"\bBT\b(.*?)\bET\b", raw, re.DOTALL):
+            chunks.append(_pdf_text_block(bt.group(1)))
     return "\n".join(chunks)
 
 
@@ -149,12 +237,12 @@ def _extract_pdf(data: bytes) -> str:
             text = "\n\n".join(pages)
         except Exception:
             text = ""
-    if len(text.strip()) < MIN_TEXT_CHARS:
+    if len(_filter_readable_text(text).strip()) < MIN_TEXT_CHARS:
         try:
             alt = _extract_pdf_fallback(data)
         except Exception:
             alt = ""
-        if len(alt.strip()) > len(text.strip()):
+        if len(alt.strip()) > len(_filter_readable_text(text).strip()):
             text = alt
     return text
 
@@ -268,6 +356,126 @@ def _strip_accents(s: str) -> str:
 
 def _tokens(s: str) -> List[str]:
     return [w for w in re.findall(r"[a-záéíóúñü0-9]+", s.lower()) if len(w) > 2 and _strip_accents(w) not in _STOPWORDS]
+
+
+UNREADABLE_PDF_MSG = (
+    "No se pudo extraer texto legible de este archivo (tiene una fuente codificada/protegida o es un PDF "
+    "escaneado como imagen). Te recomendamos copiar y pegar el texto directamente o subirlo en formato "
+    "Word (.docx) o .txt."
+)
+
+# ---------------------------------------------------------------------------
+# Filtro de calidad lexica: descarta operadores PDF, cajas, texto desplazado ($PDGRU ORUHV...)
+# ---------------------------------------------------------------------------
+_BAD_CHARS = ("\ufffd", "■", "□", "▪")
+_PDF_OPERATOR_RE = re.compile(
+    r"(?:-?\d+(?:\.\d+)?\s+){1,2}T[dD]\b"
+    r"|\b(?:Td|TD|Tj|TJ|Tf|Tm|ET|BT)\b"
+    r"|\bT\*"
+    r"|(?:-?\d*\.?\d+\s+){6}cm\b"
+    r"|(?:-?\d*\.?\d+\s+){3}(?:rg|RG)\b"
+)
+_NORMAL_PUNCT = set(".,;:()¿?¡!-%\"'“”‘’«»–—…/[]")
+_VOWELS = set("aeiouáéíóúü")
+_EN_COMMON = {"the", "of", "and", "is", "are", "to", "in", "that", "for", "with", "as", "by", "on", "this", "it", "or", "an", "be", "from"}
+_VERB_END_RE = re.compile(
+    r"^[a-záéíóúñ]{3,}(?:aron|ieron|ando|iendo|ado|ados|ido|idos|ada|adas|ida|idas|aban|ían|arán|erán|irán|"
+    r"an|en|ar|er|ir|ó|ió|ión|iones|ción|ciones|sión|siones|dad|dades|mente|miento|mientos|"
+    r"ador|adora|adores|adoras|ante|antes|ente|entes|able|ables|ible|ibles|ico|ica|icos|icas|ivo|iva|ivos|ivas|ura|uras)$"
+)
+_SHIFTED_UPPER_RE = re.compile(r"\$[A-Za-z]{2,}|\b[A-Z]{2,}(?:PDG|LGL|LDQ|UXH|WRU|XQD)\w*\b")
+
+
+def _vowel_ratio(s: str) -> float:
+    letters = [c.lower() for c in s if c.isalpha()]
+    if not letters:
+        return 0.0
+    return sum(1 for c in letters if c in _VOWELS) / len(letters)
+
+
+def _has_garbage_marks(s: str) -> bool:
+    return any(b in s for b in _BAD_CHARS) or bool(_PDF_OPERATOR_RE.search(s)) or bool(_SHIFTED_UPPER_RE.search(s))
+
+
+def _symbol_ratio(s: str) -> float:
+    chars = [c for c in s if not c.isspace()]
+    if not chars:
+        return 1.0
+    sym = sum(1 for c in chars if not (c.isalnum() or c in _NORMAL_PUNCT))
+    return sym / len(chars)
+
+
+def _known_word_count(s: str) -> int:
+    n = 0
+    for w in re.findall(r"[a-záéíóúñü]+", s.lower()):
+        base = _strip_accents(w)
+        if base in _STOPWORDS or w in _STOPWORDS or w in _EN_COMMON:
+            n += 1
+        elif len(w) >= 5 and (_HEADING_VERB_RE.fullmatch(w) or _VERB_END_RE.match(w)):
+            n += 1
+    return n
+
+
+def _line_is_garbled(line: str) -> bool:
+    """Filtro rapido por renglon: True si parece basura de extraccion (operadores PDF, cajas, texto cifrado)."""
+    s = line.strip()
+    if not s:
+        return False
+    if _has_garbage_marks(s):
+        return True
+    compact = "".join(s.split())
+    if len(compact) >= 6 and _symbol_ratio(s) > 0.15:
+        return True
+    letters = sum(1 for c in s if c.isalpha())
+    if letters >= 12 and not 0.2 <= _vowel_ratio(s) <= 0.8:
+        return True
+    words = re.findall(r"[a-záéíóúñüA-ZÁÉÍÓÚÑÜ]{3,}", s)
+    if len(words) >= 5 and _known_word_count(s) == 0:
+        return True
+    return False
+
+
+def _is_valid_spanish_sentence(s: str) -> bool:
+    """True solo si la oracion es texto legible en espanol (no operadores PDF, cajas ni texto desplazado)."""
+    s = (s or "").strip()
+    if len(s) < 8 or _has_garbage_marks(s):
+        return False
+    if _symbol_ratio(s) > 0.15:
+        return False
+    letters = sum(1 for c in s if c.isalpha())
+    if letters < 6 or letters < 0.5 * len(s.replace(" ", "")):
+        return False
+    if not 0.28 <= _vowel_ratio(s) <= 0.72:
+        return False
+    return _known_word_count(s) >= 2
+
+
+def _is_valid_concept(c: Optional[str]) -> bool:
+    """True si el concepto es una palabra o frase real (no codigos administrativos, operadores ni simbolos raros)."""
+    c = (c or "").strip()
+    if not c or _has_garbage_marks(c):
+        return False
+    if any(not (ch.isalnum() or ch.isspace() or ch in "-.,()/+#áéíóúñü'") for ch in c):
+        return False
+    letters = [ch for ch in c if ch.isalpha()]
+    if len(letters) < 3:
+        return False
+    if sum(1 for ch in c if ch.isdigit()) > len(letters):
+        return False
+    if re.fullmatch(r"[A-Za-z]{0,4}[-_ ]?\d[\w\-./]*", c):  # codigos tipo "A-123", "OF 2024/5"
+        return False
+    for w in re.findall(r"[^\W\d_]+", c):
+        if len(w) >= 4 and not 0.15 <= _vowel_ratio(w) <= 0.85:
+            if not (w.isupper() and len(w) <= 6):  # siglas (HTTP, TCP...)
+                return False
+    if len(letters) >= 4 and not 0.2 <= _vowel_ratio(c) <= 0.8 and not (c.upper() == c and len(letters) <= 6):
+        return False
+    return True
+
+
+def _filter_readable_text(text: str) -> str:
+    """Quita del texto los renglones ilegibles (operadores PDF, cajas, texto cifrado)."""
+    return "\n".join(ln for ln in text.split("\n") if not _line_is_garbled(ln))
 
 
 def _cap(s: str) -> str:
@@ -404,6 +612,8 @@ def _build_facts(sections: List[Dict[str, object]]) -> List[Dict[str, object]]:
             sent = sent.strip().strip("“”\"")
             if len(sent) < 25 or len(sent) > 420 or sent.endswith("?"):
                 continue
+            if not _is_valid_spanish_sentence(sent):
+                continue
             key = _strip_accents(sent.lower())
             if key in seen_stmt:
                 continue
@@ -423,6 +633,8 @@ def _build_facts(sections: List[Dict[str, object]]) -> List[Dict[str, object]]:
                 if mc:
                     c, v, p = mc.group("c").strip(), "es", mc.group("p").strip()
                     m = mc
+            if m and c and v and p and not _is_valid_concept(_ARTICLE_RE.sub("", c).strip()):
+                m = None  # concepto basura: se trata como oracion simple
             if m and c and v and p:
                 canon = "es"
                 show_only_pred = False
@@ -440,6 +652,13 @@ def _build_facts(sections: List[Dict[str, object]]) -> List[Dict[str, object]]:
                 top = sorted(set(top), key=lambda w: (-freq[w], -len(w)))
                 fact["concept"] = _cap(top[0]) if top else _cap(" ".join(toks[:2]) or title)
                 fact["score"] = 1.0
+            if not _is_valid_concept(str(fact["concept"] or "")):
+                alt = next((_cap(w) for w in toks if _is_valid_concept(w)), None) if fact["kind"] != "def" else None
+                if alt is None and _is_valid_concept(title):
+                    alt = title
+                if alt is None:
+                    continue
+                fact["concept"] = alt
             if _CAUSAL_RE.search(sent):
                 fact["score"] = float(fact["score"]) + 0.5
             if 40 <= len(sent) <= 220:
@@ -579,8 +798,8 @@ def _heuristic_questions(
     fallback_topic = re.sub(r"[_\-]+", " ", os.path.splitext(os.path.basename(filename or ""))[0]).strip() or "Tema General"
     sections = _segment(text, _cap(fallback_topic))
     facts = _order_facts(_build_facts(sections), focus)
-    if not facts:
-        raise ValueError("No se encontraron oraciones completas en el documento para generar preguntas.")
+    if len(facts) < 2:
+        raise ValueError(UNREADABLE_PDF_MSG)
     if len(facts) < mc + tf:
         warnings.append("El documento es corto: algunos reactivos reutilizan los mismos conceptos con otra redacción.")
     generic_used = False
@@ -811,9 +1030,12 @@ def generate_questions_from_study_material(
     mc = max(0, min(int(mc_count or 0), 100))
     tf = max(0, min(int(tf_count or 0), 100))
     op = max(0, min(int(open_count or 0), 100))
-    text = _clean_extracted_text(text or "")
+    text = _clean_extracted_text(_filter_readable_text(text or ""))
     if len(text) < MIN_TEXT_CHARS:
-        raise ValueError("El documento no contiene texto suficiente para generar preguntas (¿es un PDF escaneado como imagen?).")
+        raise ValueError(UNREADABLE_PDF_MSG)
+    _probe_topic = re.sub(r"[_\-]+", " ", os.path.splitext(os.path.basename(filename or ""))[0]).strip() or "Tema General"
+    if len(_build_facts(_segment(text, _cap(_probe_topic)))) < 2:
+        raise ValueError(UNREADABLE_PDF_MSG)
     focus = (focus or "mixto").strip() or "mixto"
     warnings: List[str] = []
 

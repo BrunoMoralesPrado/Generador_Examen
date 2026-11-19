@@ -695,11 +695,10 @@ def test_frontend_spa_contract_all_8_points():
     # Punto 1: Límite máximo de 30 versiones en la UI
     assert "MAX_VERSIONS = 30" in html
 
-    # Punto 2 y 7: Catálogo de 5 materias, vaciar preguntas e inicio limpio
-    for subj in ("computacion", "matematicas", "quimica", "fisica", "espanol"):
-        assert subj in html
-    assert "/api/sample-banks" in html
+    # Punto 2 y 7 (actualizado con Obs. 3, 7, 8): 1 solo examen de muestra integral ('muestra'), vaciar preguntas e inicio limpio
+    assert "loadSampleBank('muestra')" in html
     assert "/api/sample-bank?subject=" in html
+    assert "buap_exam_generator_state_v4" in html
     assert "clearQuestionsOnly" in html
     assert "startFromScratch" in html
     assert "Vaciar preguntas" in html
@@ -913,20 +912,14 @@ def test_help_guide_assets_and_frontend_interactive_elements():
     assert "targetSelector" in js_text
     assert "tip" in js_text
 
-    # 2. Verificar integración en frontend/index.html
+    # 2. Verificar integración en frontend/index.html (limpieza visual sin botones '?' ni modal de tutorial)
     resp_ui = client.get("/")
     assert resp_ui.status_code == 200
     html = resp_ui.text
 
-    # Inclusión del script de maquetas
-    assert "/help_guide_assets.js" in html
-
-    # Centro de guías y modal de ayuda interactiva
-    assert "helpGuideModal" in html
-    assert "btnHowToUse" in html
-    assert "openHelp" in html
-    assert "locateInScreen" in html
-    assert "locate-highlight" in html
+    assert "btnHowToUse" not in html
+    assert "¿Cómo se usa?" not in html
+    assert 'id="helpGuideModal"' not in html
 
     # Generador desde documentos de estudio
     assert "studyDocModal" in html
@@ -1330,6 +1323,244 @@ def test_code_review_frontend_guards_in_index_html():
         block = content[idx : idx + 300]
         assert "isGeneratingStudy.value" in block, f"Guardia isGeneratingStudy ausente en {func_name}"
         assert "return" in block, f"Retorno temprano ausente en {func_name}"
+
+
+def test_obs1_corrupted_pdf_fonts_operators_and_unreadable_rejection():
+    """
+    Observación 1: Verifica que el extractor y generador desde documentos filtre operadores PDF
+    (0 Td, Tj, TJ, Tf, ET, BT), símbolos basura (,. & + . "), texto cifrado por desplazamiento
+    ($PDGRU ORUHV LULGLDQD) y caracteres de reemplazo (■, \ufffd), sin generar preguntas sobre
+    «0 Td» ni meter basura en los incisos, y que lance un error claro cuando el documento sea ilegible.
+    """
+    import zlib
+    import pytest
+    from backend.services.study_generator_service import (
+        _is_valid_concept,
+        _is_valid_spanish_sentence,
+        extract_study_text,
+        generate_questions_from_study_material,
+    )
+
+    # 1. Validadores léxicos unitarios
+    assert not _is_valid_spanish_sentence("0 Td (Texto) Tj ET BT /F1 12 Tf")
+    assert not _is_valid_spanish_sentence("$PDGRU ORUHV LULGLDQD 0DSD FRQFHSWXDO")
+    assert not _is_valid_spanish_sentence('La fuente corrupta produce ■■■ y \ufffd\ufffd en el párrafo.')
+    assert not _is_valid_spanish_sentence(',. & + . " / % $ # @ ! * ~ ^')
+    assert _is_valid_spanish_sentence(
+        "La memoria caché almacena datos de uso frecuente para acelerar el acceso del procesador."
+    )
+
+    assert not _is_valid_concept("0 Td")
+    assert not _is_valid_concept("Tj")
+    assert not _is_valid_concept("$PDGRU")
+    assert not _is_valid_concept("A-123")
+    assert _is_valid_concept("Memoria caché")
+
+    # 2. PDF con stream Flate que contiene operadores y texto desplazado
+    raw_stream = zlib.compress(
+        b'BT /F1 12 Tf 0 Td ($PDGRU ORUHV LULGLDQD 0DSD FRQFHSWXDO) Tj 0 -14 Td (,. & + . " / % $) Tj ET'
+    )
+    corrupt_pdf = (
+        b"%PDF-1.4\n1 0 obj\n<< /Length "
+        + str(len(raw_stream)).encode("ascii")
+        + b" /Filter /FlateDecode >>\nstream\n"
+        + raw_stream
+        + b"\nendstream\nendobj\n%%EOF"
+    )
+    extracted = extract_study_text(corrupt_pdf, "corrupto.pdf")
+    assert "0 Td" not in extracted
+    assert "Tj" not in extracted
+    assert "PDGRU" not in extracted
+
+    # 3. Documento completamente ilegible debe lanzar ValueError claro y responder 400 en el endpoint
+    corrupt_text = (
+        "0 Td Tj ET BT /F1 12 Tf\n"
+        "$PDGRU ORUHV LULGLDQD 0DSD FRQFHSWXDO\n"
+        ',. & + . " / % $ # @ ! *\n'
+        "■■■■ \ufffd\ufffd\ufffd □□□ ▪▪▪\n"
+    )
+    with pytest.raises(ValueError) as exc_info:
+        generate_questions_from_study_material(
+            corrupt_text, filename="corrupto.pdf", mc_count=2, tf_count=1, open_count=1
+        )
+    assert "No se pudo extraer texto legible" in str(exc_info.value)
+
+    resp_bad = client.post(
+        "/api/generate-from-document",
+        data={"text": corrupt_text, "mc_count": "2", "tf_count": "1", "open_count": "1"},
+    )
+    assert resp_bad.status_code == 400
+    assert "No se pudo extraer texto legible" in resp_bad.json()["detail"]
+
+    # 4. Documento mixto (basura PDF intercalada con oraciones válidas) debe filtrar toda la basura
+    mixed_text = (
+        "0 Td (Operador) Tj ET BT /F1 12 Tf\n"
+        "$PDGRU ORUHV LULGLDQD 0DSD FRQFHSWXDO\n"
+        ',. & + . " / % $ # @ ! *\n'
+        "Renglón dañado con cajas ■■ y reemplazos \ufffd que debe descartarse.\n"
+        "La memoria caché es una memoria rápida situada entre el procesador y la memoria principal para acelerar accesos.\n"
+        "La memoria virtual es una técnica del sistema operativo que emplea almacenamiento secundario para ampliar la memoria.\n"
+        "El procesador ejecuta instrucciones mediante un ciclo continuo de búsqueda, decodificación y ejecución en la unidad.\n"
+    )
+    parsed = generate_questions_from_study_material(
+        mixed_text, filename="apuntes_mixtos.pdf", mc_count=3, tf_count=2, open_count=1
+    )
+    assert parsed.total_questions == 6
+    for q in parsed.questions:
+        combined = " ".join([q.stem, q.correct_answer] + q.options + q.sub_items)
+        for forbidden in ("0 Td", "Tj", "PDGRU", "■", "\ufffd", ",. & +"):
+            assert forbidden not in combined, f"Se filtró basura '{forbidden}' en el reactivo: {combined}"
+
+
+def test_obs2_paper_saving_images_in_pdf_docx_and_html_template():
+    """
+    Observación 2: Verifica el ahorro de papel en preguntas con imagen tanto en PDF (ReportLab)
+    como en Word (.docx) y en la plantilla HTML (exam_template.html), asegurando dimensiones
+    compactas y que una pregunta con imagen + incisos + renglones a mitad de página no deje
+    media hoja en blanco por un KeepTogether monolítico.
+    """
+    from pypdf import PdfReader
+    from backend.services.pdf_service import _jinja_env, render_exam_pdf_bytes
+    from backend.services.docx_service import render_exam_docx_bytes
+
+    muestra = get_sample_question_bank("muestra")
+    img_q = next(q for q in muestra if q.image_base64)
+    questions = [muestra[0], muestra[1], img_q, muestra[2]]
+    cfg = ExamConfig(num_versions=1, shuffle_questions=False, shuffle_options=False)
+    cases = generate_exam_cases(questions, cfg)
+
+    # 1. PDF: la pregunta 3 con imagen e incisos a), b), c) debe iniciar en la página 1
+    pdf_bytes = render_exam_pdf_bytes(cases[0], cfg)
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    page1_text = reader.pages[0].extract_text() or ""
+    assert "3. Observa el diagrama" in page1_text
+    assert "a)" in page1_text
+
+    # 2. Word (.docx): las imágenes deben respetar max_w_in <= 3.0 y max_h_in <= 1.55 pulgadas
+    docx_bytes = render_exam_docx_bytes(cases[0], cfg)
+    doc = Document(io.BytesIO(docx_bytes))
+    assert len(doc.inline_shapes) >= 2
+    for shape in doc.inline_shapes:
+        assert shape.width.inches <= 3.05
+        assert shape.height.inches <= 1.60
+
+    # 3. Plantilla HTML: dimensiones compactas y reglas de salto de página y corte de palabra
+    tpl = _jinja_env.get_template("exam_template.html")
+    rendered_html = tpl.render(
+        case=cases[0], config=cfg, header=cfg.header_data, buap_logo_uri="data:image/png;base64,"
+    )
+    assert "max-height: 125px" in rendered_html
+    assert "max-width: 75%" in rendered_html
+    assert "break-after: avoid" in rendered_html
+    assert "overflow-wrap: anywhere" in rendered_html
+
+
+def test_obs3_7_8_9_10_11_single_sample_bank_and_frontend_ux_cleanup():
+    """
+    Observaciones 3, 7, 8, 9, 10 y 11:
+    - Verifica que GET /api/sample-bank?subject=muestra (y demo) devuelva el examen de muestra
+      integral de 7 preguntas con todas las combinaciones posibles.
+    - Verifica la limpieza visual en frontend/index.html.
+    """
+    for alias in ("muestra", "demo"):
+        resp = client.get(f"/api/sample-bank?subject={alias}")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["total_questions"] == 7
+        qs = data["questions"]
+        assert len(qs) == 7
+
+        # 1. Opción múltiple con 4 incisos
+        assert any(q["type"] == "multiple_choice" and len(q["options"]) == 4 for q in qs)
+        # 2. Verdadero o falso
+        assert any(q["type"] == "true_false" and q["options"] == ["Verdadero", "Falso"] for q in qs)
+        # 3. Abierta simple (sin sub_items)
+        assert any(q["type"] == "open_question" and not q["sub_items"] for q in qs)
+        # 4. Abierta con varios incisos a), b), c)
+        assert any(q["type"] == "open_question" and len(q["sub_items"]) == 3 for q in qs)
+        # 5. Pregunta con ecuación matemática
+        assert any(q.get("equation_latex") for q in qs)
+        # 6. Pregunta con texto de apoyo / lectura breve
+        assert any(q.get("image_caption") and "Lectura:" in q["image_caption"] for q in qs)
+        # 7. Pregunta con imagen Base64 + incisos a), b), c)
+        assert any(
+            q.get("image_base64")
+            and q["image_base64"].startswith("data:image/png;base64,")
+            and len(q["sub_items"]) == 3
+            for q in qs
+        )
+
+    resp_ui = client.get("/")
+    assert resp_ui.status_code == 200
+    html = resp_ui.text
+
+    # Eliminación de eslogan, tutorial visual '?', selector lateral y vista previa en Paso 2
+    assert "Varios exámenes distintos en segundos, sin errores al calificar" not in html
+    assert "¿Cómo se usa?" not in html
+    assert "btnHowToUse" not in html
+    assert "Probar ejemplo de" not in html
+    assert 'id="railSampleSelect"' not in html
+    assert 'id="livePreviewStep2"' not in html
+    assert "Hoja de vista previa en vivo" not in html
+    assert "preg./hoja × versiones" not in html
+
+    # Indicadores separados en el Paso 2 y botones de navegación cortos con flecha
+    assert "No. de preguntas:" in html
+    assert "Versiones:" in html
+    assert "Paso anterior" in html
+    assert "Versiones y mezcla" in html
+    assert "Diseño y descarga" in html
+
+
+def test_obs4_math_rendering_strips_all_latex_spacing_and_backslashes():
+    """
+    Observación 4: Verifica que format_math_for_document en backend y renderMath en
+    frontend/index.html conviertan '\\int 2x \\, dx' en '∫ 2x dx' sin dejar ningún '\\'.
+    """
+    from pathlib import Path
+
+    assert format_math_for_document(r"\int 2x \, dx") == "∫ 2x dx"
+    complex_expr = r"\left( \int 2x \, dx \; + \: \mathrm{sen}(x) \quad \mathbf{v} \right) \!"
+    cleaned = format_math_for_document(complex_expr)
+    assert "\\" not in cleaned
+    assert "∫ 2x dx" in cleaned
+
+    html = Path("frontend/index.html").read_text(encoding="utf-8")
+    assert "renderMath" in html
+    assert "formatMathText" in html
+    assert r".replace(/\\[,;: ]/g, ' ')" in html
+    assert r".replace(/\\/g, '')" in html
+
+
+def test_obs5_and_6_confirmation_modals_and_image_caption_1200_limit():
+    """
+    Observaciones 5, 6 y Pág. 10:
+    - Verifica que updateLibraryEntry, clearQuestionsOnly, startFromScratch y deleteLibraryEntry
+      pidan confirmación con askConfirm y confirmActionModal antes de sobrescribir o borrar.
+    - Verifica el límite de 1200 caracteres en image_caption (truncado en QuestionItem y
+      maxlength="1200" + clases de scroll/wrap en QuestionExtras).
+    """
+    from pathlib import Path
+
+    long_text = "Lectura extensa: " + ("palabra " * 250)
+    assert len(long_text) > 1200
+    item = QuestionItem(id="q-cap", stem="Pregunta con lectura", image_caption=long_text)
+    assert item.image_caption is not None
+    assert len(item.image_caption) <= 1200
+
+    html = Path("frontend/index.html").read_text(encoding="utf-8")
+    assert 'id="confirmActionModal"' in html
+    assert 'maxlength="1200"' in html
+    assert "/ 1200 caracteres" in html
+    assert "break-words [overflow-wrap:anywhere]" in html
+    assert "max-h-32 overflow-y-auto pr-1" in html
+
+    for fn in ("updateLibraryEntry", "clearQuestionsOnly", "startFromScratch", "deleteLibraryEntry"):
+        idx = html.find(f"const {fn} =")
+        assert idx != -1, f"No se encontró {fn}"
+        snippet = html[idx : idx + 450]
+        assert "askConfirm(" in snippet, f"{fn} debe invocar askConfirm antes de ejecutar la acción"
+
 
 
 

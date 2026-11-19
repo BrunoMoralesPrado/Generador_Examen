@@ -572,7 +572,124 @@ def _espanol_bank() -> List[QuestionItem]:
     ]
 
 
+@lru_cache(maxsize=1)
+def _muestra_diagram_data_uri() -> str:
+    """Diagrama limpio de bloques (Entrada → CPU ⇄ Memoria → Salida) como PNG en Data URI Base64."""
+    from PIL import ImageFont
+
+    w, h = 760, 300
+    img = Image.new("RGB", (w, h), "white")
+    d = ImageDraw.Draw(img)
+    font = None
+    for name in ("arial.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"):
+        try:
+            font = ImageFont.truetype(name, 20)
+            break
+        except Exception:
+            continue
+    if font is None:
+        try:
+            font = ImageFont.load_default(size=20)
+        except Exception:
+            font = ImageFont.load_default()
+
+    def block(x: int, y: int, bw: int, bh: int, label: str, fill: tuple) -> None:
+        d.rounded_rectangle((x, y, x + bw, y + bh), radius=12, fill=fill, outline=BUAP_NAVY_RGB, width=3)
+        tw = d.textlength(label, font=font)
+        d.text((x + (bw - tw) / 2, y + bh / 2 - 12), label, fill="white" if fill == BUAP_NAVY_RGB else BUAP_NAVY_RGB, font=font)
+
+    def arrow(x1: int, y1: int, x2: int, y2: int) -> None:
+        d.line((x1, y1, x2, y2), fill=BUAP_NAVY_RGB, width=4)
+        if x2 > x1:
+            d.polygon([(x2, y2), (x2 - 14, y2 - 8), (x2 - 14, y2 + 8)], fill=BUAP_NAVY_RGB)
+        elif x2 < x1:
+            d.polygon([(x2, y2), (x2 + 14, y2 - 8), (x2 + 14, y2 + 8)], fill=BUAP_NAVY_RGB)
+        elif y2 > y1:
+            d.polygon([(x2, y2), (x2 - 8, y2 - 14), (x2 + 8, y2 - 14)], fill=BUAP_NAVY_RGB)
+        else:
+            d.polygon([(x2, y2), (x2 - 8, y2 + 14), (x2 + 8, y2 + 14)], fill=BUAP_NAVY_RGB)
+
+    light = (214, 238, 250)
+    block(30, 110, 150, 80, "Entrada", light)
+    block(305, 110, 150, 80, "CPU", BUAP_NAVY_RGB)
+    block(580, 110, 150, 80, "Salida", light)
+    block(305, 220, 150, 60, "Memoria", light)
+    arrow(180, 150, 305, 150)
+    arrow(455, 150, 580, 150)
+    arrow(370, 190, 370, 220)
+    arrow(390, 220, 390, 190)
+    title = "Diagrama 1. Flujo básico de un sistema de cómputo"
+    d.text(((w - d.textlength(title, font=font)) / 2, 40), title, fill=BUAP_NAVY_RGB, font=font)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _muestra_bank() -> List[QuestionItem]:
+    """Examen de Muestra Integral: 7 reactivos que exhiben todas las combinaciones que genera el sistema."""
+    t = "Muestra Integral"
+    return [
+        # 1. Opción múltiple (4 incisos)
+        _mc("q-muestra-1", t, "¿Cuál es la función principal de la memoria RAM en una computadora?",
+            ["Almacenar de forma permanente los archivos del usuario",
+             "Guardar temporalmente los datos y programas que el procesador está usando",
+             "Conectar la computadora con otras redes",
+             "Enfriar los componentes internos del equipo"], "B"),
+        # 2. Verdadero o falso
+        _tf("q-muestra-2", t, "El sistema operativo administra los recursos de hardware y permite ejecutar otros programas.",
+            "Verdadero"),
+        # 3. Abierta simple (desarrollo en renglones)
+        _oq("q-muestra-3", t, "Explica con tus propias palabras qué es un algoritmo y menciona un ejemplo de la vida diaria.",
+            "Un algoritmo es una secuencia ordenada y finita de pasos para resolver un problema. Ejemplo: una receta de cocina.",
+            [], open_lines=6, points=2.0),
+        # 4. Abierta con varios incisos a), b), c)
+        _oq("q-muestra-4", t, "Responde lo que se pide sobre el uso de contraseñas seguras.",
+            "a) Contraseña larga, con mayúsculas, números y símbolos; b) Evita reutilizarla y evita datos personales; "
+            "c) Respuesta libre coherente con el tema.",
+            ["a) Menciona dos características de una contraseña segura.",
+             "b) Explica por qué no conviene usar la misma contraseña en varios sitios.",
+             "c) Redacta una recomendación breve para un compañero de clase."],
+            open_lines=6, points=3.0),
+        # 5. Ecuación matemática
+        _mc("q-muestra-5", t, "¿Con qué nombre se conoce la siguiente expresión, que sirve para resolver ecuaciones cuadráticas?",
+            ["Teorema de Pitágoras", "Fórmula general", "Regla de la cadena", "Ley de los senos"], "B",
+            equation_latex="x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}"),
+        # 6. Texto de apoyo / lectura breve
+        _mc("q-muestra-6", t, "Según la lectura, ¿qué recomienda el texto para cuidar la información personal?",
+            ["Compartir las contraseñas con amigos de confianza",
+             "Usar claves distintas y no compartirlas con nadie",
+             "Anotar las contraseñas en una página pública",
+             "Cambiar la contraseña solo una vez al año"], "B",
+            image_caption=(
+                "Lectura: «Cada día guardamos más datos en nuestros dispositivos: fotos, mensajes y cuentas. "
+                "Por eso conviene usar una clave distinta para cada servicio, no compartirla con nadie y "
+                "cambiarla si sospechamos que alguien más la conoce.»"
+            )),
+        # 7. Imagen / diagrama + incisos a), b), c)
+        _oq("q-muestra-7", t, "Observa el diagrama y responde lo que se pide.",
+            "a) Entrada, CPU, Memoria y Salida; b) La CPU procesa los datos y se comunica con la memoria; "
+            "c) Respuesta libre coherente con el diagrama.",
+            ["a) Nombra los cuatro bloques que aparecen en el diagrama.",
+             "b) Explica qué función cumple la CPU.",
+             "c) Da un ejemplo de dispositivo de entrada y uno de salida."],
+            open_lines=6, points=3.0,
+            image_base64=_muestra_diagram_data_uri(),
+            image_caption="Diagrama 1. Flujo básico de un sistema de cómputo."),
+    ]
+
+
 _SUBJECT_BANKS = {
+    "muestra": {
+        "builder": _muestra_bank,
+        "name": "Examen de Muestra Integral",
+        "subject": "Examen de Muestra Integral",
+        "faculty": "Benemérita Universidad Autónoma de Puebla",
+        "description": (
+            "1 solo examen con todo lo que puede hacer el sistema: opción múltiple, verdadero o falso, "
+            "pregunta abierta, abierta con incisos a), b), c), ecuación, texto de apoyo e imagen."
+        ),
+        "filename": "Banco_Muestra_Integral.xlsx",
+    },
     "computacion": {
         "builder": _computacion_bank,
         "name": "Sistemas Operativos y Ciencias de la Computación",
@@ -616,19 +733,22 @@ _SUBJECT_BANKS = {
 }
 
 DEFAULT_SAMPLE_SUBJECT = "computacion"
+# "demo" (y variantes) apuntan al Examen de Muestra Integral sin duplicarlo en el catálogo.
+_SUBJECT_ALIASES = {"demo": "muestra", "muestra_integral": "muestra", "integral": "muestra"}
 
 
 def _normalize_subject_id(subject: str) -> str:
     key = (subject or DEFAULT_SAMPLE_SUBJECT).strip().lower()
     for src, dst in (("á", "a"), ("é", "e"), ("í", "i"), ("ó", "o"), ("ú", "u"), ("ñ", "n")):
         key = key.replace(src, dst)
-    return key
+    return _SUBJECT_ALIASES.get(key, key)
 
 
 def get_sample_question_bank(subject: str = "computacion") -> List[QuestionItem]:
     """
-    Retorna el banco de ejemplo de la materia indicada ('computacion', 'matematicas', 'quimica',
-    'fisica' o 'espanol'). 'computacion' conserva los 18 reactivos originales (3 temas).
+    Retorna el banco de ejemplo de la materia indicada ('muestra'/'demo', 'computacion', 'matematicas',
+    'quimica', 'fisica' o 'espanol'). 'muestra' es el Examen de Muestra Integral (7 reactivos con todas
+    las funciones). 'computacion' conserva los 18 reactivos originales (3 temas).
     Lanza ValueError si la materia no existe.
     """
     key = _normalize_subject_id(subject)

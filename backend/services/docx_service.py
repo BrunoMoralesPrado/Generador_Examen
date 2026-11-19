@@ -219,8 +219,8 @@ def render_exam_docx_bytes(case: ExamCase, config: ExamConfig) -> bytes:
     for q in case.questions:
         main_lines, sub_items = stem_parts(q)
         p_q = doc.add_paragraph()
-        p_q.paragraph_format.space_before = Pt(7)
-        p_q.paragraph_format.space_after = Pt(2)
+        p_q.paragraph_format.space_before = Pt(5)
+        p_q.paragraph_format.space_after = Pt(1.5)
         p_q.paragraph_format.keep_with_next = True
 
         stem_txt = "\n".join(main_lines) if main_lines else format_math_for_document(q.stem)
@@ -242,23 +242,22 @@ def render_exam_docx_bytes(case: ExamCase, config: ExamConfig) -> bytes:
             _set_cell_background(eq_cell, "F8FAFC")
             p_eq = eq_cell.paragraphs[0]
             p_eq.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            p_eq.paragraph_format.space_before = Pt(3)
-            p_eq.paragraph_format.space_after = Pt(3)
+            p_eq.paragraph_format.space_before = Pt(2)
+            p_eq.paragraph_format.space_after = Pt(2)
             r_eq = p_eq.add_run(format_math_for_document(str(equation).strip()))
             r_eq.font.size = Pt(11.5)
             r_eq.font.color.rgb = RGBColor(15, 23, 42)
 
-        # Imagen o diagrama (Base64 en memoria)
+        # Imagen o diagrama (Base64 en memoria) — dimensiones compactas para ahorrar papel
         img_data = load_image_bytes(getattr(q, "image_base64", None) or "")
         if img_data:
             raw_bytes, px_w, px_h = img_data
             try:
                 p_img = doc.add_paragraph()
                 p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p_img.paragraph_format.space_before = Pt(3)
-                p_img.paragraph_format.space_after = Pt(3)
-                p_img.paragraph_format.keep_with_next = True
-                max_w_in, max_h_in = 3.8, 2.2
+                p_img.paragraph_format.space_before = Pt(1.5)
+                p_img.paragraph_format.space_after = Pt(1.5)
+                max_w_in, max_h_in = 3.0, 1.55
                 if px_w > 0 and px_h > 0 and (px_h / px_w) * max_w_in > max_h_in:
                     p_img.add_run().add_picture(io.BytesIO(raw_bytes), height=Inches(max_h_in))
                 else:
@@ -266,7 +265,7 @@ def render_exam_docx_bytes(case: ExamCase, config: ExamConfig) -> bytes:
             except Exception:
                 pass
 
-        # Nota / texto complementario / pie de figura
+        # Nota / texto complementario / pie de figura / lectura
         caption = getattr(q, "image_caption", None)
         if caption and str(caption).strip():
             note_tbl = doc.add_table(rows=1, cols=1)
@@ -276,8 +275,8 @@ def render_exam_docx_bytes(case: ExamCase, config: ExamConfig) -> bytes:
             _set_cell_background(note_cell, "F1F5F9")
             _set_cell_left_border(note_cell, "009CDE")
             p_note = note_cell.paragraphs[0]
-            p_note.paragraph_format.space_before = Pt(2)
-            p_note.paragraph_format.space_after = Pt(2)
+            p_note.paragraph_format.space_before = Pt(1.5)
+            p_note.paragraph_format.space_after = Pt(1.5)
             r_note = p_note.add_run(format_math_for_document(str(caption).strip()))
             r_note.font.size = Pt(9.5)
             r_note.font.color.rgb = RGBColor(51, 65, 85)
@@ -286,8 +285,8 @@ def render_exam_docx_bytes(case: ExamCase, config: ExamConfig) -> bytes:
             for opt in q.options:
                 p_opt = doc.add_paragraph()
                 p_opt.paragraph_format.left_indent = Cm(0.6)
-                p_opt.paragraph_format.space_before = Pt(1)
-                p_opt.paragraph_format.space_after = Pt(1)
+                p_opt.paragraph_format.space_before = Pt(0.5)
+                p_opt.paragraph_format.space_after = Pt(0.5)
                 r_let = p_opt.add_run(f"{opt.letter.lower()}) ")
                 r_let.bold = True
                 p_opt.add_run(format_math_for_document(opt.text))
@@ -295,8 +294,8 @@ def render_exam_docx_bytes(case: ExamCase, config: ExamConfig) -> bytes:
         elif q.type == QuestionType.TRUE_FALSE:
             p_tf = doc.add_paragraph()
             p_tf.paragraph_format.left_indent = Cm(0.6)
-            p_tf.paragraph_format.space_before = Pt(2)
-            p_tf.paragraph_format.space_after = Pt(2)
+            p_tf.paragraph_format.space_before = Pt(1.5)
+            p_tf.paragraph_format.space_after = Pt(1.5)
             p_tf.add_run("(     ) Verdadero          (     ) Falso")
 
         else:
@@ -305,9 +304,8 @@ def render_exam_docx_bytes(case: ExamCase, config: ExamConfig) -> bytes:
                 p_sub = doc.add_paragraph()
                 p_sub.paragraph_format.left_indent = Cm(1.1)
                 p_sub.paragraph_format.first_line_indent = Cm(-0.5) if label else Cm(0)
-                p_sub.paragraph_format.space_before = Pt(1.5)
-                p_sub.paragraph_format.space_after = Pt(1.5)
-                p_sub.paragraph_format.keep_with_next = True
+                p_sub.paragraph_format.space_before = Pt(1)
+                p_sub.paragraph_format.space_after = Pt(1)
                 if label:
                     r_lbl = p_sub.add_run(f"{label} ")
                     r_lbl.bold = True
@@ -317,8 +315,8 @@ def render_exam_docx_bytes(case: ExamCase, config: ExamConfig) -> bytes:
             for _ in range(q.open_lines):
                 p_line = doc.add_paragraph()
                 p_line.paragraph_format.left_indent = Cm(0.6)
-                p_line.paragraph_format.space_before = Pt(4)
-                p_line.paragraph_format.space_after = Pt(2)
+                p_line.paragraph_format.space_before = Pt(3)
+                p_line.paragraph_format.space_after = Pt(1.5)
                 r_dots = p_line.add_run("." * 108)
                 r_dots.font.color.rgb = RGBColor(148, 163, 184)
 

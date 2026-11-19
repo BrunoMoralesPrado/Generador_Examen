@@ -64,25 +64,47 @@ _GREEK = {
 }
 _SYMBOLS = {
     **_GREEK,
-    "int": "∫", "iint": "∬", "oint": "∮", "sum": "∑", "prod": "∏",
+    "int": "∫", "iint": "∬", "iiint": "∭", "oint": "∮", "sum": "∑", "prod": "∏",
     "pm": "±", "mp": "∓", "leq": "≤", "le": "≤", "geq": "≥", "ge": "≥", "neq": "≠", "ne": "≠",
-    "times": "×", "div": "÷", "cdot": "·", "rightarrow": "→", "to": "→", "leftarrow": "←",
-    "Rightarrow": "⇒", "Leftarrow": "⇐", "leftrightarrow": "↔", "Leftrightarrow": "⇔",
-    "infty": "∞", "approx": "≈", "equiv": "≡", "sim": "∼", "propto": "∝", "partial": "∂",
-    "nabla": "∇", "in": "∈", "notin": "∉", "subset": "⊂", "cup": "∪", "cap": "∩",
-    "forall": "∀", "exists": "∃", "emptyset": "∅", "ldots": "…", "cdots": "⋯", "dots": "…",
+    "times": "×", "div": "÷", "cdot": "·", "cdotp": "·", "ast": "∗", "star": "⋆",
+    "rightarrow": "→", "to": "→", "leftarrow": "←", "gets": "←", "mapsto": "↦",
+    "Rightarrow": "⇒", "implies": "⇒", "Leftarrow": "⇐", "leftrightarrow": "↔", "Leftrightarrow": "⇔", "iff": "⇔",
+    "infty": "∞", "approx": "≈", "equiv": "≡", "sim": "∼", "simeq": "≃", "cong": "≅", "propto": "∝", "partial": "∂",
+    "nabla": "∇", "in": "∈", "notin": "∉", "ni": "∋", "subset": "⊂", "subseteq": "⊆", "supset": "⊃", "supseteq": "⊇",
+    "cup": "∪", "cap": "∩", "setminus": "∖",
+    "forall": "∀", "exists": "∃", "nexists": "∄", "emptyset": "∅", "varnothing": "∅",
+    "ldots": "…", "cdots": "⋯", "dots": "…", "vdots": "⋮", "ddots": "⋱",
     "degree": "°", "circ": "°", "angle": "∠", "perp": "⊥", "parallel": "∥", "ll": "≪", "gg": "≫",
-    "hbar": "ħ", "ell": "ℓ", "prime": "′", "neg": "¬", "land": "∧", "lor": "∨",
+    "hbar": "ħ", "ell": "ℓ", "prime": "′", "neg": "¬", "lnot": "¬", "land": "∧", "lor": "∨",
+    "therefore": "∴", "because": "∵", "|": "‖",
 }
 _FUNC_NAMES = {
-    "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
+    "sin", "sen", "cos", "tan", "tg", "cot", "ctg", "sec", "csc", "cosec",
+    "arcsin", "arcsen", "arccos", "arctan", "arctg", "sinh", "senh", "cosh", "tanh",
     "log", "ln", "lg", "exp", "lim", "max", "min", "det", "mod", "gcd", "dim", "ker", "sup", "inf",
 }
 _TEXT_CMDS = {
-    "text", "textbf", "textit", "mathrm", "mathbf", "mathit", "mathbb", "mathcal", "operatorname",
-    "vec", "hat", "bar", "overline", "underline", "dot", "ddot", "tilde", "boldsymbol", "mbox",
+    "text", "textbf", "textit", "textrm", "textsf", "texttt",
+    "mathrm", "mathbf", "mathit", "mathbb", "mathcal", "mathscr", "mathfrak", "mathsf", "mathtt",
+    "operatorname", "vec", "hat", "bar", "overline", "underline", "dot", "ddot", "tilde",
+    "widetilde", "widehat", "overrightarrow", "overleftarrow", "boldsymbol", "bm", "mbox", "hbox",
+    "emph", "rm", "bf", "it", "cal", "Bbb",
 }
-_SPACE_CMDS = {",", ";", ":", "!", " ", "quad", "qquad", "\\"}
+_SPACE_CMDS = {
+    ",", ";", ":", " ", "quad", "qquad", "\\",
+    "thinspace", "medspace", "thickspace", "enspace", "space",
+}
+_NOOP_CMDS = {
+    "!", "negthinspace", "negmedspace", "negthickspace",
+    "displaystyle", "textstyle", "scriptstyle", "scriptscriptstyle",
+    "limits", "nolimits", "relax", "noindent",
+}
+_DELIM_SIZE_CMDS = {
+    "left", "right", "middle",
+    "big", "Big", "bigg", "Bigg",
+    "bigl", "bigr", "Bigl", "Bigr", "biggl", "biggr", "Biggl", "Biggr",
+    "bigm", "Bigm", "biggm", "Biggm",
+}
 _ESCAPED = set("{}%$&#_")
 
 _CMD_RE = re.compile(r"\\([A-Za-z]+|.)", re.S)
@@ -135,7 +157,6 @@ def _convert_latex(s: str) -> str:
         if ch == "\\":
             m = _CMD_RE.match(s, i)
             if not m:
-                out.append(ch)
                 i += 1
                 continue
             name = m.group(1)
@@ -144,6 +165,10 @@ def _convert_latex(s: str) -> str:
                 a, end = _read_arg(s, end)
                 b, end = _read_arg(s, end)
                 out.append(f"({_convert_latex(a)}) / ({_convert_latex(b)})")
+            elif name in ("binom", "dbinom", "tbinom"):
+                a, end = _read_arg(s, end)
+                b, end = _read_arg(s, end)
+                out.append(f"C({_convert_latex(a)}, {_convert_latex(b)})")
             elif name == "sqrt":
                 idx = ""
                 if s.startswith("[", end):
@@ -157,7 +182,10 @@ def _convert_latex(s: str) -> str:
             elif name in _TEXT_CMDS:
                 a, end = _read_arg(s, end)
                 out.append(_convert_latex(a))
-            elif name in ("left", "right"):
+            elif name in ("hspace", "vspace", "phantom", "hphantom", "vphantom"):
+                _, end = _read_arg(s, end)
+                out.append(" ")
+            elif name in _DELIM_SIZE_CMDS:
                 if end < n and s[end] == ".":
                     end += 1
             elif name in _SYMBOLS:
@@ -166,11 +194,13 @@ def _convert_latex(s: str) -> str:
                 out.append(name)
             elif name in _SPACE_CMDS:
                 out.append(" ")
+            elif name in _NOOP_CMDS:
+                pass
             elif name in _ESCAPED:
                 out.append(name)
             else:
-                # Comando desconocido (p. ej. ruta de Windows "C:\Users"): se deja intacto.
-                out.append(m.group(0))
+                # Limpiar la diagonal invertida residual dejando el identificador limpio
+                out.append(name if name != "\\" else "")
             i = end
         elif ch == "^" or ch == "_":
             is_sup = ch == "^"
@@ -212,7 +242,9 @@ def format_math_for_document(text: str) -> str:
     Traduce expresiones LaTeX comunes a un formato cómodo y legible (Unicode) para PDF/Word:
       \\frac{a}{b} -> (a) / (b);  \\sqrt{x} -> √(x);  x^2 -> x²;  H_2O -> H₂O;
       \\alpha -> α;  \\int -> ∫;  \\leq -> ≤;  \\rightarrow -> →;  $...$ / $$...$$ -> sin delimitadores.
-    Texto sin marcas LaTeX se devuelve tal cual (no altera rutas, guiones bajos de código, etc.).
+      Limpia por completo comandos de espaciado (\\,, \\;, \\:, \\!, \\quad, \\qquad),
+      delimitadores (\\left, \\right), envoltorios de texto (\\text{...}, \\mathrm{...}, \\mathbf{...})
+      y cualquier diagonal invertida \\ residual (ej. \\int 2x \\, dx -> ∫ 2x dx).
     """
     if not text:
         return "" if text is None else text
@@ -224,6 +256,8 @@ def format_math_for_document(text: str) -> str:
     s = s.replace("$$", "")
     s = s.replace("\\(", "").replace("\\)", "").replace("\\[", "").replace("\\]", "")
     s = _convert_latex(s)
+    s = s.replace("\\", "")
+    s = "\n".join(re.sub(r"[ \t]+", " ", ln).strip() for ln in s.split("\n")).strip()
     return s.replace("\x00", "$")
 
 
@@ -505,7 +539,8 @@ def _render_exam_reportlab(case: ExamCase, config: ExamConfig) -> bytes:
         fontName="Helvetica-Bold",
         fontSize=10.2,
         leading=14,
-        spaceAfter=4,
+        spaceAfter=3,
+        keepWithNext=True,
     )
     style_option = ParagraphStyle(
         "ExamOption",
@@ -719,7 +754,7 @@ def _render_exam_reportlab(case: ExamCase, config: ExamConfig) -> bytes:
         parent=style_option,
         leftIndent=34,
         firstLineIndent=-16,
-        spaceAfter=3,
+        spaceAfter=2,
     )
     style_equation = ParagraphStyle(
         "ExamEquation",
@@ -733,22 +768,29 @@ def _render_exam_reportlab(case: ExamCase, config: ExamConfig) -> bytes:
         "ExamNote",
         parent=style_small,
         fontSize=9,
-        leading=12.5,
+        leading=12,
         textColor=colors.HexColor("#334155"),
     )
 
-    max_img_w = 120 * mm
-    max_img_h = 55 * mm
+    max_width = 88 * mm
+    max_height = 36 * mm
+    max_img_w = max_width
+    max_img_h = max_height
 
     for q in case.questions:
-        q_flow = []
+        stem_flowables = []
+        eq_flowables = []
+        img_flowables = []
+        caption_flowables = []
+        answer_flowables = []
+
         main_lines, sub_items = stem_parts(q)
         stem_text = rl_markup("\n".join(main_lines), math=False)
         stem_markup = (
             f"{q.number}. {stem_text} "
             f"<font size='8' color='#64748B'>[{xml_escape(q.topic)}]</font>"
         )
-        q_flow.append(Paragraph(stem_markup, style_stem))
+        stem_flowables.append(Paragraph(stem_markup, style_stem))
 
         # Ecuación destacada y centrada
         equation = getattr(q, "equation_latex", None)
@@ -763,30 +805,26 @@ def _render_exam_reportlab(case: ExamCase, config: ExamConfig) -> bytes:
                     [
                         ("BACKGROUND", (0, 0), (-1, -1), bg_light),
                         ("BOX", (0, 0), (-1, -1), 0.6, slate_border),
-                        ("TOPPADDING", (0, 0), (-1, -1), 5),
-                        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                        ("TOPPADDING", (0, 0), (-1, -1), 4),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
                     ]
                 )
             )
-            q_flow.append(Spacer(1, 2))
-            q_flow.append(eq_tbl)
-            q_flow.append(Spacer(1, 5))
+            eq_flowables.extend([Spacer(1, 1.5), eq_tbl, Spacer(1, 3)])
 
-        # Imagen / diagrama (Base64 en memoria)
+        # Imagen / diagrama (Base64 en memoria) — dimensiones compactas para ahorrar papel
         img_data = load_image_bytes(getattr(q, "image_base64", None) or "")
         if img_data:
             raw_bytes, px_w, px_h = img_data
             try:
-                ratio = min(max_img_w / px_w, max_img_h / px_h)
+                ratio = min(max_width / px_w, max_height / px_h)
                 img_flow = RLImage(io.BytesIO(raw_bytes), width=px_w * ratio, height=px_h * ratio)
                 img_flow.hAlign = "CENTER"
-                q_flow.append(Spacer(1, 2))
-                q_flow.append(img_flow)
-                q_flow.append(Spacer(1, 4))
+                img_flowables.extend([Spacer(1, 1.5), img_flow, Spacer(1, 2)])
             except Exception:
                 pass
 
-        # Nota / texto complementario / pie de figura
+        # Nota / texto complementario / pie de figura / lectura
         caption = getattr(q, "image_caption", None)
         if caption and str(caption).strip():
             note_tbl = Table(
@@ -799,19 +837,18 @@ def _render_exam_reportlab(case: ExamCase, config: ExamConfig) -> bytes:
                     [
                         ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F1F5F9")),
                         ("LINEBEFORE", (0, 0), (0, -1), 3, celeste),
-                        ("PADDING", (0, 0), (-1, -1), 6),
+                        ("PADDING", (0, 0), (-1, -1), 4),
                     ]
                 )
             )
-            q_flow.append(note_tbl)
-            q_flow.append(Spacer(1, 5))
+            caption_flowables.extend([note_tbl, Spacer(1, 3)])
 
         if q.type == QuestionType.MULTIPLE_CHOICE:
             for opt in q.options:
                 opt_markup = f"<b>{opt.letter.lower()})</b> {rl_markup(opt.text)}"
-                q_flow.append(Paragraph(opt_markup, style_option))
+                answer_flowables.append(Paragraph(opt_markup, style_option))
         elif q.type == QuestionType.TRUE_FALSE:
-            q_flow.append(
+            answer_flowables.append(
                 Paragraph(
                     "( &nbsp;&nbsp;&nbsp; ) <b>Verdadero</b> &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; "
                     "( &nbsp;&nbsp;&nbsp; ) <b>Falso</b>",
@@ -822,20 +859,51 @@ def _render_exam_reportlab(case: ExamCase, config: ExamConfig) -> bytes:
             # Incisos a), b), c): cada uno en su propio renglón con sangría
             for label, body in sub_items:
                 label_html = f"<b>{xml_escape(label)}</b>&nbsp;&nbsp;" if label else ""
-                q_flow.append(Paragraph(f"{label_html}{rl_markup(body, math=False)}", style_subitem))
+                answer_flowables.append(Paragraph(f"{label_html}{rl_markup(body, math=False)}", style_subitem))
             for _ in range(q.open_lines):
-                q_flow.append(Spacer(1, 12))
-                q_flow.append(
-                    HRFlowable(
-                        width="96%",
-                        thickness=0.6,
-                        color=colors.HexColor("#94A3B8"),
-                        dash=(2, 2),
+                answer_flowables.append(
+                    KeepTogether(
+                        [
+                            Spacer(1, 10),
+                            HRFlowable(
+                                width="96%",
+                                thickness=0.6,
+                                color=colors.HexColor("#94A3B8"),
+                                dash=(2, 2),
+                            ),
+                        ]
                     )
                 )
 
-        q_flow.append(Spacer(1, 8))
-        story.append(KeepTogether(q_flow))
+        has_image = bool(img_flowables)
+        has_caption = bool(caption_flowables)
+        is_multi_open = q.type == QuestionType.OPEN_QUESTION and (bool(sub_items) or getattr(q, "open_lines", 0) > 1)
+
+        if has_image or has_caption or is_multi_open:
+            # Agrupar en KeepTogether solo el encabezado + primer elemento visual,
+            # dejando incisos, lectura o renglones punteados fluir en la hoja actual.
+            head_flowables = list(stem_flowables) + list(eq_flowables)
+            tail_flowables = []
+            if has_image:
+                head_flowables.extend(img_flowables)
+                tail_flowables.extend(caption_flowables)
+                tail_flowables.extend(answer_flowables)
+            elif has_caption:
+                if not eq_flowables and len(str(caption).strip()) <= 240:
+                    head_flowables.extend(caption_flowables)
+                else:
+                    tail_flowables.extend(caption_flowables)
+                tail_flowables.extend(answer_flowables)
+            else:
+                if answer_flowables:
+                    head_flowables.append(answer_flowables[0])
+                    tail_flowables.extend(answer_flowables[1:])
+            story.append(KeepTogether(head_flowables))
+            story.extend(tail_flowables)
+            story.append(Spacer(1, 6))
+        else:
+            q_flow = stem_flowables + eq_flowables + answer_flowables + [Spacer(1, 6)]
+            story.append(KeepTogether(q_flow))
     doc.build(story, onFirstPage=draw_footer, onLaterPages=draw_footer)
     return buf.getvalue()
 
