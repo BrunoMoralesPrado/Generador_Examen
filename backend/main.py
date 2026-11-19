@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -203,7 +204,7 @@ async def generate_from_document_endpoint(
         try:
             raw_bytes = await file.read()
             if raw_bytes:
-                doc_text = extract_study_text(raw_bytes, source_filename)
+                doc_text = await run_in_threadpool(extract_study_text, raw_bytes, source_filename)
                 if doc_text and doc_text.strip():
                     extracted_parts.append(doc_text.strip())
         except ValueError as exc:
@@ -225,7 +226,8 @@ async def generate_from_document_endpoint(
         )
 
     try:
-        return generate_questions_from_study_material(
+        return await run_in_threadpool(
+            generate_questions_from_study_material,
             text=combined_text,
             filename=source_filename,
             mc_count=max(0, min(30, int(mc_count))),

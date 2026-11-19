@@ -3116,6 +3116,7 @@
         // Ejemplos por materia y acciones claras de reinicio (Puntos 2 y 7)
         // ---------------------------------------------------------------------
         const loadSampleBank = async (subjectId = 'computacion', silent = false) => {
+          if (isGeneratingStudy.value) return;
           const chosenId = subjectId || 'computacion';
           isLoading.value = true;
           try {
@@ -3156,6 +3157,7 @@
         };
 
         const clearQuestionsOnly = () => {
+          if (isGeneratingStudy.value) return;
           questions.value = [];
           config.questions_per_topic = {};
           lastUploadedFilename.value = '';
@@ -3168,6 +3170,7 @@
         };
 
         const startFromScratch = () => {
+          if (isGeneratingStudy.value) return;
           questions.value = [];
           Object.assign(config, blankConfig());
           lastUploadedFilename.value = '';
@@ -3186,7 +3189,7 @@
         // Subida y lectura de archivo de preguntas
         // ---------------------------------------------------------------------
         const uploadAndParseFile = async (file) => {
-          if (!file) return;
+          if (!file || isGeneratingStudy.value) return;
           isLoading.value = true;
           const formData = new FormData();
           formData.append('file', file);
@@ -3607,6 +3610,7 @@
         };
 
         const loadFromLibrary = (id) => {
+          if (isGeneratingStudy.value) return;
           const entry = savedExams.value.find(e => e.id === id);
           if (!entry) return;
           questions.value = (entry.questions || []).map((q, i) => normalizeQuestion(q, i));
@@ -4044,6 +4048,7 @@
         };
 
         const locateInScreen = async (targetSelector) => {
+          if (isGeneratingStudy.value) return;
           helpModalOpen.value = false;
           questionModal.open = false;
           templateModalOpen.value = false;

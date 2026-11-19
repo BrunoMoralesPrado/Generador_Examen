@@ -935,4 +935,402 @@ def test_help_guide_assets_and_frontend_interactive_elements():
     assert "studyForm" in html
 
 
+def test_code_review_threadpool_offloading_in_main(monkeypatch):
+    """
+    Code Review Punto 1:
+    Verifica que generate_from_document_endpoint ejecute extract_study_text y
+    generate_questions_from_study_material fuera del event loop usando run_in_threadpool.
+    """
+    from backend import main as main_module
+    from backend.services.study_generator_service import (
+        extract_study_text,
+        generate_questions_from_study_material,
+    )
+    from starlette.concurrency import run_in_threadpool as original_run_in_threadpool
+
+    called_functions = []
+
+    async def tracking_run_in_threadpool(func, *args, **kwargs):
+        called_functions.append(func)
+        return await original_run_in_threadpool(func, *args, **kwargs)
+
+    monkeypatch.setattr(main_module, "run_in_threadpool", tracking_run_in_threadpool)
+
+    doc_content = (
+        "La memoria principal almacena programas y datos activos para el procesador.\n"
+        "La memoria caché acelera la transferencia de información hacia la unidad central.\n"
+        "El bus del sistema comunica los componentes de la arquitectura de Von Neumann.\n"
+    ).encode("utf-8")
+
+    resp = client.post(
+        "/api/generate-from-document",
+        data={"mc_count": "1", "tf_count": "1", "open_count": "0"},
+        files={"file": ("apuntes.txt", doc_content, "text/plain")},
+    )
+    assert resp.status_code == 200, resp.text
+    assert extract_study_text in called_functions
+    assert generate_questions_from_study_material in called_functions
+
+
+def test_code_review_pdf_fallback_decompression_limit():
+    """
+    Code Review Punto 2.A:
+    Verifica que _extract_pdf_fallback aplique descompresión acotada con zlib.decompressobj()
+    y salte streams que excedan MAX_PDF_STREAM_BYTES (evitando bombas de descompresión).
+    """
+    import zlib
+    from backend.services.study_generator_service import (
+        MAX_PDF_STREAM_BYTES,
+        _extract_pdf_fallback,
+    )
+
+    # 1. Un stream normal que cabe dentro del límite se extrae correctamente
+    valid_text_stream = b"BT /F1 12 Tf (Contenido Valido Extraido) Tj ET"
+    valid_compressed = zlib.compress(valid_text_stream)
+    valid_pdf_data = b"%PDF-1.4\nstream\n" + valid_compressed + b"\nendstream\n%%EOF"
+    extracted_valid = _extract_pdf_fallback(valid_pdf_data)
+    assert "Contenido Valido Extraido" in extracted_valid
+
+    # 2. Un stream malicioso que al descomprimirse supera MAX_PDF_STREAM_BYTES se descarta
+    oversized_raw = b"BT (BOMBA_DE_MEMORIA) Tj ET\n" * ((MAX_PDF_STREAM_BYTES // 20) + 1000)
+    assert len(oversized_raw) > MAX_PDF_STREAM_BYTES
+    oversized_compressed = zlib.compress(oversized_raw)
+
+    malicious_pdf_data = (
+        b"%PDF-1.4\n"
+        b"stream\n" + oversized_compressed + b"\nendstream\n"
+        b"stream\n" + valid_compressed + b"\nendstream\n"
+        b"%%EOF"
+    )
+    extracted = _extract_pdf_fallback(malicious_pdf_data)
+    assert "BOMBA_DE_MEMORIA" not in extracted
+    assert "Contenido Valido Extraido" in extracted
+
+
+def test_code_review_heading_vs_numbered_notes_segmentation():
+    """
+    Code Review Punto 2.B:
+    Verifica que _looks_like_heading y _segment distingan encabezados numerados
+    (p. ej. '1.1 Arquitectura del Computador') de oraciones numeradas
+    ('1. El procesador ejecuta instrucciones...'), preservando las notas para _build_facts.
+    """
+    from backend.services.study_generator_service import (
+        _build_facts,
+        _looks_like_heading,
+        _segment,
+    )
+
+    # 1. Encabezados reales reconocidos
+    h1 = _looks_like_heading("1. Arquitectura de Computadoras", "")
+    h2 = _looks_like_heading("1.1 Jerarquía de Memoria", "")
+    assert h1 == "Arquitectura de Computadoras"
+    assert h2 == "Jerarquía de Memoria"
+
+    # 2. Oración numerada explicativa -> NO debe clasificarse como encabezado
+    sent_numbered = "1. El procesador ejecuta las instrucciones de la memoria principal mediante ciclos secuenciales."
+    assert _looks_like_heading(sent_numbered, "") is None
+
+    # 3. En _segment, las oraciones numeradas deben preservarse sin el prefijo '1.'
+    raw_notes = (
+        "Unidad 1: Sistemas Digitales\n"
+        "1. El procesador ejecuta las instrucciones de la memoria principal mediante ciclos secuenciales.\n"
+        "2. La memoria caché reduce la latencia de acceso a los datos más utilizados por el procesador.\n"
+        "3. El bus de control transporta las señales de temporización y estado de los dispositivos.\n"
+    )
+    sections = _segment(raw_notes, fallback_topic="Sistemas")
+    all_sents = [s for sec in sections for s in sec["sentences"]]
+    assert len(all_sents) == 3
+    assert not any(s.startswith("1.") or s.startswith("2.") or s.startswith("3.") for s in all_sents)
+    assert any("procesador ejecuta las instrucciones" in s for s in all_sents)
+
+    # 4. _build_facts debe extraer hechos a partir de esas notas numeradas
+    facts = _build_facts(sections)
+    assert len(facts) >= 2
+    assert any(
+        "procesador" in str(f.get("concept", "")).lower()
+        or "procesador" in str(f.get("sentence", "")).lower()
+        for f in facts
+    )
+
+
+def test_code_review_statement_false_contradiction_and_fallback():
+    """
+    Code Review Punto 2.C:
+    Verifica que _statement_false construya falsedad únicamente mediante transformación de contradicción
+    (_negate) sin cruzar conceptos o predicados entre oraciones, y que cuando no haya contradicción
+    posible (None), _heuristic_questions mantenga la afirmación verdadera con 'Verdadero'.
+    """
+    from backend.services.study_generator_service import (
+        _heuristic_questions,
+        _negate,
+        _statement_false,
+    )
+
+    # 1. Contradicción limpia con _negate
+    fact_negatable = {
+        "kind": "def",
+        "concept": "La memoria RAM",
+        "verb": "es",
+        "pred": "un tipo de almacenamiento volátil y rápido.",
+        "sentence": "La memoria RAM es un tipo de almacenamiento volátil y rápido.",
+        "topic": "Memorias",
+    }
+    false_stmt = _statement_false(fact_negatable)
+    assert false_stmt is not None
+    assert "no es" in false_stmt
+    assert "memoria ram" in false_stmt.lower()
+
+    # 2. Si no es negable o no se puede establecer contradicción, _statement_false devuelve None
+    fact_non_negatable = {
+        "kind": "sentence",
+        "concept": "Cálculo",
+        "verb": None,
+        "pred": None,
+        "sentence": "Simulaciones cuánticas avanzadas.",
+        "topic": "Cálculo",
+    }
+    assert _statement_false(fact_non_negatable) is None
+
+    # 3. En _heuristic_questions, si false_stmt es None, mantiene tf_answer='Verdadero'
+    text_custom = (
+        "Tema: Topología de Redes\n"
+        "La topología en estrella conecta todos los nodos hacia un conmutador central.\n"
+        "La topología en anillo transmite información unidireccionalmente mediante un testigo lógico.\n"
+        "La topología en malla proporciona redundancia múltiple de rutas de comunicación física.\n"
+    )
+    questions, _ = _heuristic_questions(
+        text_custom, "redes.txt", mc=1, tf=2, op=0, sub=False, focus="mixto"
+    )
+    tf_qs = [q for q in questions if q.type == QuestionType.TRUE_FALSE]
+    assert len(tf_qs) == 2
+    for q in tf_qs:
+        assert q.correct_answer in ("Verdadero", "Falso")
+        if q.correct_answer == "Falso":
+            assert "no " in q.stem.lower()
+
+
+def test_code_review_focus_keywords_aplicacion_mapping():
+    """
+    Code Review Punto 2.D:
+    Verifica que _FOCUS_KEYWORDS resuelva focus='aplicacion' (singular) y focus='aplicaciones' (plural)
+    hacia las palabras clave correspondientes y priorice reactivos aplicados en _order_facts.
+    """
+    from backend.services.study_generator_service import _FOCUS_KEYWORDS, _order_facts
+
+    assert "aplicacion" in _FOCUS_KEYWORDS
+    assert "aplicaciones" in _FOCUS_KEYWORDS
+
+    pattern = _FOCUS_KEYWORDS["aplicacion"]
+    assert pattern.search("Este algoritmo se aplica en sistemas de procesamiento de imágenes.")
+    assert pattern.search("Un ejemplo práctico es el protocolo de enrutamiento OSPF.")
+    assert pattern.search("La memoria caché permite optimizar el tiempo de ejecución.")
+
+    facts = [
+        {
+            "topic": "Algoritmos",
+            "sentence": "La complejidad temporal de ordenamiento por inserción es de orden cuadrático.",
+            "concept": "Complejidad",
+            "kind": "sentence",
+            "score": 1.0,
+        },
+        {
+            "topic": "Algoritmos",
+            "sentence": "Este algoritmo se aplica en sistemas embebidos porque utiliza un espacio de memoria mínimo.",
+            "concept": "Algoritmo",
+            "kind": "sentence",
+            "score": 1.0,
+        },
+    ]
+
+    ordered_singular = _order_facts([dict(f) for f in facts], focus="aplicacion")
+    assert "se aplica" in ordered_singular[0]["sentence"]
+
+    ordered_plural = _order_facts([dict(f) for f in facts], focus="aplicaciones")
+    assert "se aplica" in ordered_plural[0]["sentence"]
+
+
+def test_code_review_mc_stems_and_pick_distractors_isolation():
+    """
+    Code Review Punto 2.E:
+    Verifica que los stems no-definición pregunten específicamente por «{concept}»
+    y que _pick_distractors excluya oraciones que también mencionen el concepto objetivo.
+    """
+    from backend.services.study_generator_service import _mc_stems, _pick_distractors
+
+    # 1. Stems no-definición deben incluir explícitamente «{concept}»
+    stems_sentence = _mc_stems("Redes", "VLAN", kind="sentence")
+    for s in stems_sentence:
+        assert "«VLAN»" in s
+
+    # 2. _pick_distractors debe excluir candidatos que compartan o mencionen el concepto objetivo
+    f_target = {
+        "topic": "Redes",
+        "concept": "VLAN",
+        "sentence": "La VLAN segmenta lógicamente las redes locales en dominios de difusión independientes.",
+        "kind": "def",
+        "canon": "es",
+        "pred": "una red de área local virtual que segmenta dominios de difusión.",
+        "only_pred": True,
+    }
+    facts_pool = [
+        f_target,
+        {
+            "topic": "Redes",
+            "concept": "Enrutador",
+            "sentence": "El enrutador interconecta subredes y examina direcciones IP de destino.",
+            "kind": "def",
+            "canon": "es",
+            "pred": "un dispositivo que interconecta diferentes redes lógicas.",
+            "only_pred": True,
+        },
+        {
+            "topic": "Redes",
+            "concept": "VLAN Trunking",
+            "sentence": "El enlace troncal de VLAN transporta tráfico etiquetado bajo el estándar 802.1Q.",
+            "kind": "def",
+            "canon": "es",
+            "pred": "un enlace físico que transporta múltiples redes virtuales.",
+            "only_pred": True,
+        },
+        {
+            "topic": "Redes",
+            "concept": "Switch L2",
+            "sentence": "El conmutador conmuta tramas basándose en tablas de direcciones MAC físicas.",
+            "kind": "def",
+            "canon": "es",
+            "pred": "un equipo de capa de enlace que aprende direcciones MAC.",
+            "only_pred": True,
+        },
+    ]
+
+    distractors, _ = _pick_distractors(
+        f_target,
+        facts_pool,
+        correct="una red de área local virtual que segmenta dominios de difusión.",
+        k=2,
+    )
+    for d in distractors:
+        assert "vlan" not in d.lower()
+
+
+def test_code_review_call_ai_pollinations_privacy_guard(monkeypatch):
+    """
+    Code Review Punto 2.F:
+    Verifica que _call_ai nunca envíe apuntes a pollinations por defecto,
+    ni como fallback tras fallo de proveedores con API key, exigiendo opt-in explícito
+    (STUDY_ALLOW_POLLINATIONS=1) y ausencia de otro proveedor configurado.
+    """
+    import httpx
+    from backend.services.study_generator_service import _call_ai
+
+    posted_urls = []
+
+    def mock_post(url, **kwargs):
+        posted_urls.append(str(url))
+        raise httpx.RequestError("Mock network failure")
+
+    monkeypatch.setattr(httpx, "post", mock_post)
+
+    # 1. Por defecto: sin llaves y sin STUDY_ALLOW_POLLINATIONS -> NO debe intentar pollinations
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("STUDY_ALLOW_POLLINATIONS", raising=False)
+
+    res = _call_ai("Prompt con apuntes confidenciales")
+    assert res is None
+    assert len(posted_urls) == 0
+
+    # 2. Con proveedor configurado (GEMINI_API_KEY) pero que falla: NO debe hacer fallback a pollinations
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy_key")
+    monkeypatch.delenv("STUDY_ALLOW_POLLINATIONS", raising=False)
+    posted_urls.clear()
+
+    res = _call_ai("Prompt confidencial")
+    assert res is None
+    assert len(posted_urls) == 1
+    assert "generativelanguage.googleapis.com" in posted_urls[0]
+    assert "pollinations" not in posted_urls[0]
+
+    # 3. Solo con opt-in explícito STUDY_ALLOW_POLLINATIONS=1 Y sin otras llaves se contacta pollinations
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("STUDY_ALLOW_POLLINATIONS", "1")
+    posted_urls.clear()
+
+    res = _call_ai("Prompt")
+    assert res is None
+    assert len(posted_urls) == 1
+    assert "pollinations.ai" in posted_urls[0]
+
+
+def test_code_review_parse_ai_questions_strict_options_validation():
+    """
+    Code Review Punto 2.G:
+    Verifica que _parse_ai_questions valide estrictamente raw_opts = it.get('options')
+    (exigiendo isinstance list de longitud 4 con 4 strings no vacíos) antes de normalizar.
+    """
+    import json
+    from backend.services.study_generator_service import _parse_ai_questions
+
+    invalid_cases = [
+        {"type": "multiple_choice", "stem": "¿Qué es la memoria?", "options": None, "correct_answer": "A"},
+        {"type": "multiple_choice", "stem": "¿Qué es la memoria?", "options": "Opcion A, B, C, D", "correct_answer": "A"},
+        {"type": "multiple_choice", "stem": "¿Qué es la memoria?", "options": ["A", "B", "C"], "correct_answer": "A"},
+        {"type": "multiple_choice", "stem": "¿Qué es la memoria?", "options": ["A", "B", "C", "D", "E"], "correct_answer": "A"},
+        {"type": "multiple_choice", "stem": "¿Qué es la memoria?", "options": ["A", "", "C", "D"], "correct_answer": "A"},
+        {"type": "multiple_choice", "stem": "¿Qué es la memoria?", "options": ["A", None, "C", "D"], "correct_answer": "A"},
+        {"type": "multiple_choice", "stem": "¿Qué es la memoria?", "options": ["A", 42, "C", "D"], "correct_answer": "A"},
+    ]
+
+    for it in invalid_cases:
+        raw_json = json.dumps({"questions": [it]})
+        parsed = _parse_ai_questions(raw_json, mc=1, tf=0, op=0, sub=False, default_topic="Test")
+        assert len(parsed) == 0, f"Debe descartar caso inválido: {it}"
+
+    valid_item = {
+        "type": "multiple_choice",
+        "stem": "¿Cuál es la función del registro de instrucción?",
+        "options": [
+            "Almacenar la instrucción en ejecución",
+            "Controlar la ALU",
+            "Guardar direcciones de memoria",
+            "Temporizar el reloj",
+        ],
+        "correct_answer": "A",
+    }
+    raw_valid = json.dumps({"questions": [valid_item]})
+    parsed_valid = _parse_ai_questions(raw_valid, mc=1, tf=0, op=0, sub=False, default_topic="Test")
+    assert len(parsed_valid) == 1
+    assert parsed_valid[0].correct_answer == "A"
+    assert len(parsed_valid[0].options) == 4
+
+
+def test_code_review_frontend_guards_in_index_html():
+    """
+    Code Review Punto 3:
+    Verifica que frontend/index.html posea la guardia `isGeneratingStudy.value`
+    en startFromScratch, loadFromLibrary, uploadAndParseFile y locateInScreen.
+    """
+    from pathlib import Path
+
+    index_path = Path("frontend/index.html")
+    assert index_path.exists(), "frontend/index.html debe existir"
+    content = index_path.read_text(encoding="utf-8")
+
+    targets = [
+        "startFromScratch",
+        "loadFromLibrary",
+        "uploadAndParseFile",
+        "locateInScreen",
+    ]
+
+    for func_name in targets:
+        idx = content.find(f"const {func_name} =")
+        assert idx != -1, f"Función {func_name} no encontrada en index.html"
+        block = content[idx : idx + 300]
+        assert "isGeneratingStudy.value" in block, f"Guardia isGeneratingStudy ausente en {func_name}"
+        assert "return" in block, f"Retorno temprano ausente en {func_name}"
+
+
+
 

@@ -36,6 +36,7 @@ except Exception:  # pragma: no cover
 LETTERS = ["A", "B", "C", "D"]
 MIN_TEXT_CHARS = 40
 MAX_AI_CHARS = 12000
+MAX_PDF_STREAM_BYTES = 10 * 1024 * 1024
 POLLINATIONS_URL = "https://text.pollinations.ai/openai"
 
 
@@ -104,9 +105,14 @@ def _extract_pdf_fallback(data: bytes) -> str:
             except Exception:
                 pass
         try:
-            raw = zlib.decompress(raw)
+            decomp = zlib.decompressobj()
+            decompressed = decomp.decompress(raw, MAX_PDF_STREAM_BYTES + 1)
+            if decomp.unconsumed_tail or len(decompressed) > MAX_PDF_STREAM_BYTES:
+                continue
+            raw = decompressed
         except Exception:
-            pass
+            if len(raw) > MAX_PDF_STREAM_BYTES:
+                continue
         if b"BT" not in raw:
             continue
         for bt in re.finditer(rb"BT(.*?)ET", raw, re.DOTALL):
@@ -232,7 +238,11 @@ _VERB_RE = re.compile(
 _COLON_RE = re.compile(r"^(?P<c>[A-ZÁÉÍÓÚÑ][^:.;!?¿]{2,60}):\s+(?P<p>.{12,})$")
 _CAUSAL_RE = re.compile(r"\b(porque|debido a|por lo tanto|por ello|provoca|produce|causa|genera|como resultado|esto hace que|ya que|con el fin de)\b", re.IGNORECASE)
 _NEGATABLE = re.compile(
-    r"\b(es|son|permite|permiten|representa|representan|funciona|funcionan|consiste|sirve|sirven|tiene|tienen|puede|pueden|debe|deben|utiliza|utilizan|incluye|incluyen|se utiliza|se usa)\b",
+    r"\b(se define como|se denomina|se llama|se conoce como|se utiliza para|se usa para|sirve para|consiste en|se compone de|est[aá] compuest[oa]s? por|est[aá] formad[oa]s? por|se clasifica en|se divide en|es|son|era|eran|fue|fueron|permite|permiten|representa|representan|funciona|funcionan|consiste|sirve|sirven|tiene|tienen|puede|pueden|debe|deben|utiliza|utilizan|incluye|incluyen|se utiliza|se usa)\b",
+    re.IGNORECASE,
+)
+_HEADING_VERB_RE = re.compile(
+    r"\b(es|son|era|eran|fue|fueron|tiene|tienen|permite|permiten|consiste|sirve|sirven|funciona|funcionan|produce|producen|causa|causan|genera|generan|utiliza|utilizan|incluye|incluyen|define|denomina|llama|representa|representan|compone|clasifica|divide|hace|hacen|puede|pueden|debe|deben|realiza|ejecuta|procesa|almacena|gestiona)\b",
     re.IGNORECASE,
 )
 _GENERIC_DISTRACTORS = [
@@ -246,6 +256,7 @@ _FOCUS_KEYWORDS = {
     "conceptos": re.compile(r"\b(define|definici[oó]n|denomina|concepto|es un|es una)\b", re.I),
     "procesos": re.compile(r"\b(paso|etapa|proceso|fase|procedimiento|primero|luego|despu[eé]s|consiste)\b", re.I),
     "causas": re.compile(_CAUSAL_RE.pattern, re.I),
+    "aplicacion": re.compile(r"\b(aplica|ejemplo|uso|utiliza|sirve|permite|pr[aá]ctic)\b", re.I),
     "aplicaciones": re.compile(r"\b(aplica|ejemplo|uso|utiliza|sirve|permite|pr[aá]ctic)\b", re.I),
     "formulas": re.compile(r"[=+\-*/^]|\b(f[oó]rmula|ecuaci[oó]n|c[aá]lculo|ley)\b", re.I),
 }
@@ -298,12 +309,28 @@ def _looks_like_heading(line: str, nxt: str) -> Optional[str]:
         return None
     if letters and s.upper() == s and len(letters) >= 4:
         return _cap(s.lower()) if len(words) > 1 or len(s) > 3 else s
-    if numbered and len(words) <= 9:
-        return re.sub(r"^(\d+(?:\.\d+)*[.)]?|[IVXivx]+[.)])\s+", "", s).strip(": ")
-    if s.endswith(":") and len(words) <= 8:
+    if numbered:
+        rest = re.sub(r"^(\d+(?:\.\d+)*[.)]?|[IVXivx]+[.)])\s+", "", s).strip(": ")
+        rest_words = rest.split()
+        has_sentence_form = bool(
+            _VERB_RE.match(rest)
+            or _COLON_RE.match(rest)
+            or _HEADING_VERB_RE.search(rest)
+            or _CAUSAL_RE.search(rest)
+            or "," in rest
+            or ";" in rest
+        )
+        if rest and not has_sentence_form and len(rest_words) <= 7:
+            is_hierarchical = bool(re.match(r"^(?:\d+\.\d+|[IVXivx]+[.)])", s))
+            sig_rest = [w for w in rest_words if len(w) > 3]
+            is_title_like = bool(sig_rest and sum(1 for w in sig_rest if w[0].isupper()) / len(sig_rest) >= 0.6)
+            if is_hierarchical or is_title_like:
+                return rest
+        return None
+    if s.endswith(":") and len(words) <= 8 and not _HEADING_VERB_RE.search(s):
         return s.rstrip(":")
     sig = [w for w in words if len(w) > 3]
-    if sig and len(words) <= 8 and sum(1 for w in sig if w[0].isupper()) / len(sig) >= 0.75 and not re.search(r"\b(es|son|se)\b", s):
+    if sig and len(words) <= 8 and sum(1 for w in sig if w[0].isupper()) / len(sig) >= 0.75 and not _HEADING_VERB_RE.search(s):
         return s
     return None
 
@@ -354,10 +381,14 @@ def _segment(text: str, fallback_topic: str) -> List[Dict[str, object]]:
             if buf and buf[-1] and buf[-1][-1:] not in ".!?:;":
                 buf[-1] = buf[-1] + "."
         else:
-            # lista con viñetas: cada item es una oracion propia
-            item = re.sub(r"^\s*(?:[-•*·▪●◦]|\d+[.)]|[a-z][.)])\s+", "", line.strip())
-            if item != line.strip() and item and item[-1] not in ".!?":
-                item += "."
+            # lista con viñetas o numerada: conserva el contenido de la oración al quitar el marcador
+            raw_line = line.strip()
+            item = re.sub(r"^\s*(?:[-•*·▪●◦]|\d+(?:\.\d+)*[.)]?|[IVXivx]+[.)]|[a-z][.)])\s+", "", raw_line)
+            if item != raw_line:
+                if buf and buf[-1] and buf[-1][-1:] not in ".!?:;":
+                    buf[-1] = buf[-1] + "."
+                if item and item[-1] not in ".!?":
+                    item += "."
             buf.append(item)
     flush()
     return sections
@@ -434,45 +465,25 @@ def _statement_true(f: Dict[str, object]) -> str:
 
 def _negate(sentence: str) -> Optional[str]:
     s = sentence
-    m = re.search(r"\b(no)\s+(es|son|permite|permiten|representa|representan|funciona|funcionan|consiste|sirve|sirven|tiene|tienen|puede|pueden|debe|deben|utiliza|utilizan|incluye|incluyen)\b", s, re.I)
+    m = re.search(
+        r"\b(no)\s+(" + _NEGATABLE.pattern.strip(r"\b()") + r")\b",
+        s,
+        re.IGNORECASE,
+    )
     if m:
-        return s[: m.start()] + s[m.start(2):]
+        return s[: m.start()] + s[m.start(2) :]
     m = _NEGATABLE.search(s)
     if m and m.start() > 0:
-        return s[: m.start()] + "no " + s[m.start():]
+        return s[: m.start()] + "no " + s[m.start() :]
     return None
 
 
-def _statement_false(f: Dict[str, object], others: List[Dict[str, object]], rnd: int) -> str:
-    """Afirmacion falsa: intercambia la propiedad con otra de otro concepto, o invierte el verbo."""
-    cands = [o for o in others if o is not f and o.get("concept") != f.get("concept")
-             and _strip_accents(_answer_text(o).lower()) != _strip_accents(_answer_text(f).lower())]
-    if f["kind"] == "def":
-        same_verb = [o for o in cands if o["kind"] == "def" and o.get("canon") == f.get("canon")]
-        pool = same_verb or [o for o in cands if o["kind"] == "def"]
-        if pool:
-            o = pool[rnd % len(pool)]
-            return _end_period(f"{_cap(str(f['concept']))} {f['verb']} {o['pred']}")
-        neg = _negate(_statement_true(f))
-        if neg:
-            return neg
-    else:
-        sent = str(f["sentence"])
-        # intercambia el concepto principal por otro del documento
-        other_concepts = [str(o["concept"]) for o in cands if o.get("concept")]
-        base = str(f["concept"] or "")
-        if base and other_concepts:
-            pat = re.compile(re.escape(base), re.IGNORECASE)
-            if pat.search(sent):
-                new = other_concepts[rnd % len(other_concepts)]
-                if _strip_accents(new.lower()) != _strip_accents(base.lower()):
-                    return pat.sub(new.lower() if sent.lower().find(base.lower()) > 0 else new, sent, count=1)
-        neg = _negate(sent)
-        if neg:
-            return neg
-    # ultimo recurso: afirmacion contraria generica
-    stmt = _statement_true(f).rstrip(".")
-    return _end_period("En ningún caso se cumple que " + stmt[:1].lower() + stmt[1:])
+def _statement_false(f: Dict[str, object], others: Optional[List[Dict[str, object]]] = None, rnd: int = 0) -> Optional[str]:
+    """Afirmacion falsa mediante transformacion que preserva contradiccion sobre el propio enunciado."""
+    neg = _negate(_statement_true(f))
+    if neg:
+        return _end_period(_cap(neg))
+    return None
 
 
 def _sim(a: str, b: str) -> float:
@@ -483,12 +494,24 @@ def _sim(a: str, b: str) -> float:
 
 
 def _pick_distractors(f: Dict[str, object], facts: List[Dict[str, object]], correct: str, k: int = 3) -> Tuple[List[str], bool]:
+    f_concept = _strip_accents(str(f.get("concept") or "").lower()).strip()
+    f_concept_toks = set(_tokens(str(f.get("concept") or "")))
+    is_def = f.get("kind") == "def"
     cands = []
     for o in facts:
-        if o is f or o.get("concept") == f.get("concept"):
+        if o is f:
             continue
-        t = _answer_text(o)
-        if _sim(t, correct) >= 0.6 or _strip_accents(t.lower()) == _strip_accents(correct.lower()):
+        o_concept = _strip_accents(str(o.get("concept") or "").lower()).strip()
+        if f_concept and o_concept == f_concept:
+            continue
+        t = _answer_text(o) if is_def else _shorten(_statement_true(o).rstrip("."), 200)
+        t_norm = _strip_accents(t.lower())
+        o_sent_norm = _strip_accents(str(o.get("sentence") or "").lower())
+        if f_concept and (f_concept in t_norm or f_concept in o_sent_norm):
+            continue
+        if f_concept_toks and f_concept_toks.issubset(set(_tokens(t)) | set(_tokens(str(o.get("sentence") or "")))):
+            continue
+        if _sim(t, correct) >= 0.6 or t_norm == _strip_accents(correct.lower()):
             continue
         cands.append((o, t))
     cands.sort(key=lambda it: (it[0]["topic"] != f["topic"], abs(len(it[1]) - len(correct))))
@@ -508,7 +531,12 @@ def _pick_distractors(f: Dict[str, object], facts: List[Dict[str, object]], corr
 
 
 def _order_facts(facts: List[Dict[str, object]], focus: str) -> List[Dict[str, object]]:
-    kw = _FOCUS_KEYWORDS.get(_strip_accents((focus or "").lower()).rstrip("s") + "s") or _FOCUS_KEYWORDS.get(_strip_accents((focus or "").lower()))
+    focus_norm = _strip_accents((focus or "").lower()).strip()
+    kw = (
+        _FOCUS_KEYWORDS.get(focus_norm)
+        or _FOCUS_KEYWORDS.get(focus_norm.rstrip("s") + "s")
+        or _FOCUS_KEYWORDS.get(focus_norm + "es")
+    )
     for f in facts:
         f["_rank"] = float(f["score"]) + (1.5 if kw and kw.search(str(f["sentence"])) else 0.0)
     by_topic: Dict[str, List[Dict[str, object]]] = {}
@@ -540,7 +568,7 @@ def _mc_stems(topic: str, concept: str, kind: str) -> List[str]:
     return [
         f"Según el documento sobre {topic}, ¿qué afirmación es correcta respecto a «{concept}»?",
         f"De acuerdo con el material, ¿cuál de las siguientes ideas se relaciona con «{concept}»?",
-        f"En el tema «{topic}», ¿cuál de los siguientes enunciados es el correcto?",
+        f"En el tema «{topic}», ¿qué enunciado es correcto específicamente sobre «{concept}»?",
     ]
 
 
@@ -575,16 +603,22 @@ def _heuristic_questions(
             stem=stem, options=opts, correct_answer=LETTERS[pos], points=1.0,
         ))
 
-    # --- Verdadero / Falso (alterna V, F, V...)
+    # --- Verdadero / Falso (alterna V, F, V... solo cuando existe contradiccion comprobable)
     for j in range(tf):
         f = facts[(mc + j + offset) % n]
         topic = str(f["topic"])
-        is_true = j % 2 == 0
-        stmt = _statement_true(f) if is_true else _statement_false(f, facts, j + offset)
+        want_true = j % 2 == 0
+        false_stmt = None if want_true else _statement_false(f, facts, j + offset)
+        if false_stmt is not None:
+            stmt = false_stmt
+            tf_answer = "Falso"
+        else:
+            stmt = _statement_true(f)
+            tf_answer = "Verdadero"
         questions.append(QuestionItem(
             id=_new_id("est-tf", j + 1), topic=topic, type=QuestionType.TRUE_FALSE,
             stem=f"Verdadero o falso (según el documento sobre {topic}): {stmt}",
-            options=["Verdadero", "Falso"], correct_answer="Verdadero" if is_true else "Falso", points=1.0,
+            options=["Verdadero", "Falso"], correct_answer=tf_answer, points=1.0,
         ))
 
     # --- Abiertas
@@ -663,6 +697,7 @@ def _call_ai(prompt: str) -> Optional[str]:
     except Exception:
         return None
     gem, groq, oai = os.getenv("GEMINI_API_KEY"), os.getenv("GROQ_API_KEY"), os.getenv("OPENAI_API_KEY")
+    allow_pollinations = os.getenv("STUDY_ALLOW_POLLINATIONS", "").strip().lower() in ("1", "true", "yes")
     attempts = []
     if gem:
         attempts.append(("gemini", 20.0))
@@ -670,7 +705,8 @@ def _call_ai(prompt: str) -> Optional[str]:
         attempts.append(("groq", 20.0))
     if oai:
         attempts.append(("openai", 20.0))
-    attempts.append(("pollinations", 8.0))
+    if not attempts and allow_pollinations:
+        attempts.append(("pollinations", 8.0))
     sys_msg = "Responde únicamente con JSON válido en español."
     for provider, timeout in attempts:
         try:
@@ -727,7 +763,14 @@ def _parse_ai_questions(raw: str, mc: int, tf: int, op: int, sub: bool, default_
                 continue
             ans = str(it.get("correct_answer", "")).strip()
             if typ.startswith("multiple") and len(got["mc"]) < mc:
-                opts = [re.sub(r"^[A-Da-d][.)]\s*", "", str(o)).strip() for o in (it.get("options") or [])]
+                raw_opts = it.get("options")
+                if (
+                    not isinstance(raw_opts, list)
+                    or len(raw_opts) != 4
+                    or not all(isinstance(o, str) and o.strip() for o in raw_opts)
+                ):
+                    continue
+                opts = [re.sub(r"^[A-Da-d][.)]\s*", "", o).strip() for o in raw_opts]
                 letter = ans[:1].upper()
                 if len(opts) != 4 or len(set(o.lower() for o in opts)) != 4 or letter not in LETTERS or not all(opts):
                     continue
