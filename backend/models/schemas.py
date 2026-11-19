@@ -215,3 +215,15 @@ class CustomTemplateConfig(BaseModel):
     open_count: int = Field(default=2, ge=0, le=100)
     include_sub_items: bool = True
     subject: str = "Mi Materia"
+
+
+class StudyMaterialTextRequest(BaseModel):
+    """Parámetros para generar preguntas y respuestas automáticamente desde apuntes o texto de estudio."""
+    text: str = Field(..., min_length=20, description="Texto o apuntes de estudio para generar preguntas")
+    title: str = Field(default="Apuntes de clase", description="Nombre del tema o documento")
+    mc_count: int = Field(default=5, ge=0, le=30)
+    tf_count: int = Field(default=3, ge=0, le=30)
+    open_count: int = Field(default=2, ge=0, le=30)
+    include_sub_items: bool = Field(default=True)
+    focus: str = Field(default="mixto")
+
