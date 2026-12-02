@@ -34,9 +34,47 @@ from backend.services.parser_service import (
     parse_file_bytes,
 )
 from backend.services.pdf_service import WEASYPRINT_AVAILABLE
+from backend.services import study_generator_service as _study_service
 from backend.services.study_generator_service import (
     extract_study_text,
     generate_questions_from_study_material,
+)
+
+UNREADABLE_PDF_MSG: str = getattr(
+    _study_service,
+    "UNREADABLE_PDF_MSG",
+    "El PDF no contiene texto legible; se necesita lectura visual (OCR).",
+)
+
+
+class _FallbackNeedsOCRRequiredError(Exception):
+    """Fallback defensivo si el servicio aún no define NeedsOCRRequiredError."""
+
+    def __init__(self, message: str = "", page_count: int = 0) -> None:
+        super().__init__(message)
+        self.page_count = page_count
+
+
+NeedsOCRRequiredError = getattr(
+    _study_service, "NeedsOCRRequiredError", _FallbackNeedsOCRRequiredError
+)
+
+
+def _fallback_pdf_page_count(file_bytes: bytes) -> int:
+    try:
+        import io
+
+        from pypdf import PdfReader  # type: ignore
+
+        return len(PdfReader(io.BytesIO(file_bytes)).pages)
+    except Exception:
+        return 0
+
+
+get_pdf_page_count = getattr(_study_service, "get_pdf_page_count", _fallback_pdf_page_count)
+
+SUPPORTED_STUDY_EXTENSIONS = (
+    ".pdf", ".pptx", ".ppsx", ".odp", ".docx", ".odt", ".rtf", ".txt", ".md", ".html", ".htm",
 )
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -198,31 +236,80 @@ async def generate_from_document_endpoint(
     """
     extracted_parts: List[str] = []
     source_filename = "Apuntes_Estudio.txt"
+    raw_bytes: bytes = b""
+    is_pdf = False
+    ocr_reason: Optional[str] = None
+    ocr_page_count = 0
+    pasted_text = (text or "").strip()
 
     if file is not None and (file.filename or "").strip():
         source_filename = file.filename or "documento.pdf"
+        lower_name = source_filename.lower()
+        is_pdf = lower_name.endswith(".pdf")
+        if not lower_name.endswith(SUPPORTED_STUDY_EXTENSIONS):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Formato no compatible. Usa .pdf, .pptx, .ppsx, .odp, .docx, .odt, "
+                    ".rtf, .txt, .md, .html o .htm."
+                ),
+            )
         try:
             raw_bytes = await file.read()
             if raw_bytes:
                 doc_text = await run_in_threadpool(extract_study_text, raw_bytes, source_filename)
                 if doc_text and doc_text.strip():
                     extracted_parts.append(doc_text.strip())
+        except NeedsOCRRequiredError as exc:
+            ocr_reason = str(exc) or UNREADABLE_PDF_MSG
+            ocr_page_count = int(getattr(exc, "page_count", 0) or 0)
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            if is_pdf and str(exc) == UNREADABLE_PDF_MSG:
+                ocr_reason = UNREADABLE_PDF_MSG
+            else:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(
                 status_code=422,
                 detail=f"No se pudo leer el documento '{source_filename}': {exc}",
             ) from exc
 
-    if text and text.strip():
-        extracted_parts.append(text.strip())
+    # PDF sin capa de texto (o con texto insuficiente) y sin texto pegado: pedir OCR en el navegador.
+    if ocr_reason is None and is_pdf and not extracted_parts and not pasted_text and raw_bytes:
+        ocr_reason = UNREADABLE_PDF_MSG
+
+    def _needs_ocr_response(reason: str) -> ParseFileResponse:
+        pages = ocr_page_count
+        if not pages and raw_bytes:
+            try:
+                pages = int(get_pdf_page_count(raw_bytes) or 0)
+            except Exception:
+                pages = 0
+        return ParseFileResponse(
+            filename=source_filename,
+            total_questions=0,
+            topics={},
+            type_counts={"multiple_choice": 0, "true_false": 0, "open_question": 0},
+            questions=[],
+            warnings=[reason],
+            needs_ocr=True,
+            page_count=pages,
+            ocr_reason=reason,
+        )
+
+    if ocr_reason is not None and not pasted_text:
+        return _needs_ocr_response(ocr_reason)
+
+    if pasted_text:
+        extracted_parts.append(pasted_text)
 
     combined_text = "\n\n".join(extracted_parts).strip()
     if len(combined_text) < 20:
+        if is_pdf and raw_bytes:
+            return _needs_ocr_response(ocr_reason or UNREADABLE_PDF_MSG)
         raise HTTPException(
             status_code=400,
-            detail="Sube un documento (.pdf, .docx, .txt) o escribe un texto con contenido suficiente para generar las preguntas.",
+            detail="Sube un documento (.pdf, .pptx, .docx, .txt, etc.) o escribe un texto con contenido suficiente (mínimo 20 caracteres) para generar las preguntas.",
         )
 
     try:
@@ -236,7 +323,11 @@ async def generate_from_document_endpoint(
             include_sub_items=bool(include_sub_items),
             focus=focus or "mixto",
         )
+    except NeedsOCRRequiredError as exc:
+        return _needs_ocr_response(str(exc) or UNREADABLE_PDF_MSG)
     except ValueError as exc:
+        if is_pdf and not pasted_text and str(exc) == UNREADABLE_PDF_MSG:
+            return _needs_ocr_response(UNREADABLE_PDF_MSG)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(
@@ -267,6 +358,14 @@ def generate_from_text_endpoint(payload: StudyMaterialTextRequest) -> ParseFileR
             focus=payload.focus or "mixto",
         )
     except ValueError as exc:
+        if isinstance(exc, NeedsOCRRequiredError) or str(exc) == UNREADABLE_PDF_MSG:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "No se encontraron suficientes oraciones legibles en el texto recibido. "
+                    "Intenta leer más páginas, cambiar el idioma de lectura o pegar un fragmento más completo."
+                ),
+            ) from exc
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(
@@ -298,6 +397,29 @@ def generate_exams_endpoint(payload: GenerateExamsRequest) -> StreamingResponse:
             status_code=500,
             detail=f"Error al generar los documentos en memoria: {exc}",
         ) from exc
+
+
+ASSETS_DIR = ROOT_DIR / "backend" / "assets"
+FAVICON_CACHE_HEADERS = {"Cache-Control": "public, max-age=86400"}
+
+
+@app.get("/favicon.svg", include_in_schema=False)
+def serve_favicon_svg():
+    svg_path = ASSETS_DIR / "logo_buap.svg"
+    if svg_path.exists():
+        return FileResponse(svg_path, media_type="image/svg+xml", headers=FAVICON_CACHE_HEADERS)
+    return Response(status_code=204, headers=FAVICON_CACHE_HEADERS)
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def serve_favicon_ico():
+    png_path = ASSETS_DIR / "logo_buap.png"
+    if png_path.exists():
+        return FileResponse(png_path, media_type="image/png", headers=FAVICON_CACHE_HEADERS)
+    svg_path = ASSETS_DIR / "logo_buap.svg"
+    if svg_path.exists():
+        return FileResponse(svg_path, media_type="image/svg+xml", headers=FAVICON_CACHE_HEADERS)
+    return Response(status_code=204, headers=FAVICON_CACHE_HEADERS)
 
 
 # Servir el catálogo de maquetas interactivas de ayuda (? Cómo se usa)

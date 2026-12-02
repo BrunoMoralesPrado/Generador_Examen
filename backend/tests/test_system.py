@@ -1562,6 +1562,506 @@ def test_obs5_and_6_confirmation_modals_and_image_caption_1200_limit():
         assert "askConfirm(" in snippet, f"{fn} debe invocar askConfirm antes de ejecutar la acción"
 
 
+# ===========================================================================
+# ETAPA 2 - VERIFICACION DE EXTRACTORES, OCR, MULTILINGUE Y FRONTEND
+# ===========================================================================
+_E2_GARBAGE = ("■", "�", "0 Td", " Tj", "PDGRU", "□", "▪")
+_ODF_NS = (
+    'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+    'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+    'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" '
+    'xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" '
+    'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"'
+)
 
 
+def _e2_post_document(filename: str, data: bytes, mc: int = 3, tf: int = 2, op: int = 1):
+    return client.post(
+        "/api/generate-from-document",
+        files={"file": (filename, data, "application/octet-stream")},
+        data={"mc_count": str(mc), "tf_count": str(tf), "open_count": str(op)},
+    )
 
+
+def _e2_question_text(q: dict) -> str:
+    return " ".join([q["stem"], q["correct_answer"]] + list(q["options"]) + list(q["sub_items"]))
+
+
+def _e2_assert_clean_generation(data: dict, mc: int, tf: int, op: int) -> None:
+    assert data["needs_ocr"] is False
+    assert data["total_questions"] == mc + tf + op
+    assert data["type_counts"] == {"multiple_choice": mc, "true_false": tf, "open_question": op}
+    assert len(data["questions"]) == mc + tf + op
+    for q in data["questions"]:
+        combined = _e2_question_text(q)
+        for bad in _E2_GARBAGE:
+            assert bad not in combined, f"Carácter/operador basura {bad!r} en el reactivo: {combined}"
+        assert q["stem"].strip()
+        assert q["correct_answer"].strip()
+        if q["type"] == "multiple_choice":
+            assert len(q["options"]) == 4
+            assert len(set(q["options"])) == 4, "Las opciones de un reactivo deben ser distintas"
+            assert q["correct_answer"] in ("A", "B", "C", "D")
+        elif q["type"] == "true_false":
+            assert q["correct_answer"] in q["options"]
+
+
+def _e2_odf_zip(mime: str, body_xml: str) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(zipfile.ZipInfo("mimetype"), mime)  # sin comprimir y primero (norma ODF)
+        zf.writestr(
+            "content.xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            f'<office:document-content {_ODF_NS} office:version="1.2">'
+            f"<office:body>{body_xml}</office:body></office:document-content>",
+        )
+        zf.writestr(
+            "META-INF/manifest.xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"/>',
+        )
+    return buf.getvalue()
+
+
+def _e2_build_pptx() -> bytes:
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    prs = Presentation()
+    s1 = prs.slides.add_slide(prs.slide_layouts[1])
+    s1.shapes.title.text = "Fotosíntesis"
+    tf1 = s1.placeholders[1].text_frame
+    tf1.text = "La fotosíntesis es el proceso mediante el cual las plantas convierten la luz solar en energía química."
+    tf1.add_paragraph().text = "La clorofila es el pigmento verde que absorbe la luz en los cloroplastos de las hojas."
+    s1.notes_slide.notes_text_frame.text = (
+        "El estoma es la estructura que permite el intercambio de gases entre la hoja y la atmósfera."
+    )
+
+    s2 = prs.slides.add_slide(prs.slide_layouts[1])
+    s2.shapes.title.text = "Respiración celular"
+    tf2 = s2.placeholders[1].text_frame
+    tf2.text = "La mitocondria es el orgánulo donde se produce la respiración celular aerobia."
+    tf2.add_paragraph().text = "El ATP es la molécula que almacena y transporta energía dentro de la célula."
+
+    s3 = prs.slides.add_slide(prs.slide_layouts[5])
+    s3.shapes.title.text = "Comparación de procesos"
+    table = s3.shapes.add_table(3, 2, Inches(1), Inches(2), Inches(6), Inches(2)).table
+    for r, row in enumerate([["Proceso", "Organelo"], ["Fotosíntesis", "Cloroplasto"], ["Respiración", "Mitocondria"]]):
+        for k, val in enumerate(row):
+            table.cell(r, k).text = val
+    s3.notes_slide.notes_text_frame.text = (
+        "El ciclo de Calvin es la fase oscura de la fotosíntesis que fija el dióxido de carbono en azúcares."
+    )
+    buf = io.BytesIO()
+    prs.save(buf)
+    return buf.getvalue()
+
+
+def _e2_build_odp() -> bytes:
+    def frame(t: str) -> str:
+        return f"<draw:frame><draw:text-box><text:p>{t}</text:p></draw:text-box></draw:frame>"
+
+    def notes(t: str) -> str:
+        return f"<presentation:notes>{frame(t)}</presentation:notes>"
+
+    body = (
+        "<office:presentation>"
+        '<draw:page draw:name="p1">'
+        + frame("Redes de computadoras")
+        + "<draw:frame><draw:text-box><text:list>"
+        "<text:list-item><text:p>El protocolo TCP es un protocolo orientado a conexión que garantiza la entrega ordenada de los datos.</text:p></text:list-item>"
+        "<text:list-item><text:p>El protocolo UDP es un protocolo sin conexión que prioriza la velocidad sobre la confiabilidad.</text:p></text:list-item>"
+        "</text:list></draw:text-box></draw:frame>"
+        + notes("El enrutador es el dispositivo que reenvía paquetes entre redes distintas usando tablas de rutas.")
+        + "</draw:page>"
+        '<draw:page draw:name="p2">'
+        + frame("Direccionamiento")
+        + frame("La dirección IP es el identificador lógico que se asigna a cada interfaz conectada a una red.")
+        + frame("El protocolo DNS es el servicio que traduce nombres de dominio a direcciones IP numéricas.")
+        + "</draw:page>"
+        '<draw:page draw:name="p3">'
+        + frame("Capa de enlace")
+        + frame("La dirección MAC es el identificador físico grabado en la tarjeta de red por el fabricante.")
+        + notes("El conmutador es el dispositivo que reenvía tramas dentro de una misma red local mediante direcciones MAC.")
+        + "</draw:page></office:presentation>"
+    )
+    return _e2_odf_zip("application/vnd.oasis.opendocument.presentation", body)
+
+
+def test_e2_prueba1_slides_pptx_and_odp_extraction_and_generation():
+    """
+    Prueba 1: Presentaciones .pptx (python-pptx: 3 diapositivas, títulos, viñetas, tabla y notas
+    del orador) y .odp (ZIP con content.xml) -> 200 OK, conteos exactos, sin OCR, sin basura y
+    con conceptos extraídos tanto de las diapositivas como de las notas.
+    """
+    from backend.services.study_generator_service import extract_study_text
+
+    # --- .pptx ---
+    pptx_bytes = _e2_build_pptx()
+    pptx_text = extract_study_text(pptx_bytes, "biologia.pptx")
+    for expected in (
+        "Fotosíntesis",  # título
+        "La clorofila es el pigmento verde",  # viñeta
+        "El estoma es la estructura",  # notas diapositiva 1
+        "Cloroplasto",  # tabla
+        "Mitocondria",  # tabla
+        "El ciclo de Calvin",  # notas diapositiva 3
+    ):
+        assert expected in pptx_text, f"Falta {expected!r} en el texto extraído del .pptx"
+    for bad in _E2_GARBAGE:
+        assert bad not in pptx_text
+
+    resp = _e2_post_document("biologia.pptx", pptx_bytes, mc=3, tf=2, op=1)
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    _e2_assert_clean_generation(data, 3, 2, 1)
+    all_text = " ".join(_e2_question_text(q) for q in data["questions"]).lower()
+    assert any(k in all_text for k in ("fotosíntesis", "clorofila", "mitocondria", "atp")), all_text
+
+    # Las notas del orador deben aportar conceptos evaluables
+    resp_notes = _e2_post_document("biologia.pptx", pptx_bytes, mc=6, tf=0, op=0)
+    assert resp_notes.status_code == 200, resp_notes.text
+    notes_text = " ".join(_e2_question_text(q) for q in resp_notes.json()["questions"]).lower()
+    assert "estoma" in notes_text or "calvin" in notes_text, notes_text
+
+    # --- .odp ---
+    odp_bytes = _e2_build_odp()
+    odp_text = extract_study_text(odp_bytes, "redes.odp")
+    for expected in (
+        "Redes de computadoras",
+        "El protocolo TCP es un protocolo orientado a conexión",
+        "El protocolo UDP",
+        "El enrutador es el dispositivo",  # notas
+        "La dirección MAC",
+        "El conmutador es el dispositivo",  # notas
+    ):
+        assert expected in odp_text, f"Falta {expected!r} en el texto extraído del .odp"
+    for bad in _E2_GARBAGE:
+        assert bad not in odp_text
+
+    resp_odp = _e2_post_document("redes.odp", odp_bytes, mc=3, tf=2, op=1)
+    assert resp_odp.status_code == 200, resp_odp.text
+    data_odp = resp_odp.json()
+    _e2_assert_clean_generation(data_odp, 3, 2, 1)
+    odp_q_text = " ".join(_e2_question_text(q) for q in data_odp["questions"]).lower()
+    assert any(k in odp_q_text for k in ("tcp", "udp", "enrutador", "dirección ip", "dns", "mac")), odp_q_text
+
+
+def test_e2_prueba2_odt_rtf_html_extraction_and_generation():
+    """Prueba 2: Extracción y generación vía /api/generate-from-document para .odt, .rtf y .html."""
+    from backend.services.study_generator_service import extract_study_text
+
+    odt_bytes = _e2_odf_zip(
+        "application/vnd.oasis.opendocument.text",
+        "<office:text>"
+        '<text:h text:outline-level="1">Sistemas operativos</text:h>'
+        "<text:p>El sistema operativo es el software que administra los recursos de hardware y ofrece servicios a los programas.</text:p>"
+        "<text:p>El planificador de procesos es el componente que decide qué proceso ocupa la CPU en cada momento.</text:p>"
+        "<text:p>La memoria virtual es una técnica que usa el disco para ampliar la memoria principal disponible.</text:p>"
+        "<text:p>El interbloqueo es una situación en la que dos procesos esperan indefinidamente un recurso retenido por el otro.</text:p>"
+        "</office:text>",
+    )
+    rtf_bytes = (
+        r"{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}}\f0\fs24 "
+        r"El \'e1tomo es la unidad m\'e1s peque\'f1a de un elemento qu\'edmico que conserva sus propiedades.\par "
+        r"La mol\'e9cula es un conjunto de \'e1tomos unidos mediante enlaces qu\'edmicos estables.\par "
+        r"El enlace covalente es la uni\'f3n en la que dos \'e1tomos comparten pares de electrones.\par "
+        r"La electronegatividad es la tendencia de un \'e1tomo a atraer electrones en un enlace.\par }"
+    ).encode("ascii")
+    html_bytes = (
+        "<!DOCTYPE html><html><head><title>Historia</title><style>.x{color:red}</style>"
+        "<script>var secreto = 'no debe aparecer';</script></head><body>"
+        "<h1>Revolución Industrial</h1>"
+        "<p>La Revolución Industrial es el proceso de transformación económica que comenzó en Gran Bretaña en el siglo XVIII.</p>"
+        "<ul><li>La máquina de vapor es el invento que permitió mecanizar la producción textil y el transporte.</li>"
+        "<li>El ferrocarril es el medio de transporte que conectó los centros industriales con los puertos.</li></ul>"
+        "<p>La urbanización es el desplazamiento masivo de población del campo hacia las ciudades industriales.</p>"
+        "<p>El proletariado es la clase social formada por los obreros asalariados de las fábricas.</p>"
+        "</body></html>"
+    ).encode("utf-8")
+
+    cases = [
+        ("so.odt", odt_bytes, ["Sistemas operativos", "El planificador de procesos", "El interbloqueo"],
+         ["interbloqueo", "planificador", "memoria virtual", "sistema operativo"]),
+        ("quimica.rtf", rtf_bytes, ["El átomo es la unidad más pequeña", "La molécula", "electronegatividad"],
+         ["átomo", "molécula", "enlace covalente", "electronegatividad"]),
+        ("historia.html", html_bytes, ["Revolución Industrial", "La máquina de vapor", "El proletariado"],
+         ["máquina de vapor", "ferrocarril", "urbanización", "proletariado", "revolución"]),
+    ]
+    for name, raw, must_contain, concepts in cases:
+        text = extract_study_text(raw, name)
+        for expected in must_contain:
+            assert expected in text, f"{name}: falta {expected!r} en {text!r}"
+        for bad in _E2_GARBAGE + ("\\rtf", "\\par", "<p>", "secreto", "color:red"):
+            assert bad not in text, f"{name}: se filtró {bad!r} en el texto extraído"
+
+        resp = _e2_post_document(name, raw, mc=3, tf=2, op=1)
+        assert resp.status_code == 200, f"{name}: {resp.text}"
+        data = resp.json()
+        _e2_assert_clean_generation(data, 3, 2, 1)
+        q_text = " ".join(_e2_question_text(q) for q in data["questions"]).lower()
+        assert any(c in q_text for c in concepts), f"{name}: no se evaluaron conceptos del documento: {q_text}"
+
+
+def test_e2_unpunctuated_heading_is_not_merged_into_first_concept():
+    """
+    Regresión (detectada en Etapa 2): un título sin punto final seguido de una definición
+    («Química general» + «El átomo es ...») no debe fusionarse en el concepto evaluado
+    («Química general El átomo»). Aplica a .txt y a .rtf (encabezado en negritas).
+    """
+    from backend.services.study_generator_service import generate_questions_from_study_material
+
+    body = (
+        "Química general\n"
+        "El átomo es la unidad más pequeña de un elemento químico que conserva sus propiedades.\n"
+        "La molécula es un conjunto de átomos unidos mediante enlaces químicos estables.\n"
+        "El enlace covalente es la unión en la que dos átomos comparten pares de electrones.\n"
+    )
+    parsed = generate_questions_from_study_material(body, "quimica.txt", mc_count=3, tf_count=0, open_count=0)
+    for q in parsed.questions:
+        assert "general El átomo" not in q.stem, f"El título se fusionó con el concepto: {q.stem}"
+
+    rtf = (
+        r"{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}}\f0\fs24 {\b Qu\'edmica general}\par "
+        r"El \'e1tomo es la unidad m\'e1s peque\'f1a de un elemento qu\'edmico que conserva sus propiedades.\par "
+        r"La mol\'e9cula es un conjunto de \'e1tomos unidos mediante enlaces qu\'edmicos estables.\par "
+        r"El enlace covalente es la uni\'f3n en la que dos \'e1tomos comparten pares de electrones.\par }"
+    ).encode("ascii")
+    resp = _e2_post_document("quimica.rtf", rtf, mc=3, tf=2, op=0)
+    assert resp.status_code == 200, resp.text
+    for q in resp.json()["questions"]:
+        assert "general El átomo" not in _e2_question_text(q), f"El título se fusionó con el concepto: {q['stem']}"
+
+
+def test_e2_prueba3_scanned_image_only_pdf_requests_ocr_without_400():
+    """
+    Prueba 3: PDF válido de 3 páginas solo con imágenes/rectángulos (sin capa de texto) ->
+    200 OK, needs_ocr True, page_count 3, ocr_reason no vacío y questions == [].
+    """
+    import fitz  # PyMuPDF
+
+    doc = fitz.open()
+    for i in range(3):
+        page = doc.new_page()
+        page.draw_rect(fitz.Rect(50, 50, 300, 300), color=(0, 0, 0), fill=(0.6, 0.6, 0.6))
+        pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 60, 40), False)
+        pix.clear_with(180 + i * 20)
+        page.insert_image(fitz.Rect(320, 320, 500, 450), pixmap=pix)
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    resp = _e2_post_document("escaneado.pdf", pdf_bytes, mc=3, tf=2, op=1)
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["needs_ocr"] is True
+    assert data["page_count"] == 3
+    assert isinstance(data["ocr_reason"], str) and data["ocr_reason"].strip()
+    assert data["questions"] == []
+    assert data["total_questions"] == 0
+    assert data["type_counts"] == {"multiple_choice": 0, "true_false": 0, "open_question": 0}
+
+
+def test_e2_prueba4_caesar_shifted_font_pdf_triggers_ocr_without_garbage():
+    """
+    Prueba 4: PDF con fuente corrupta / desplazamiento tipo César ($PDGRU ...) -> ninguna
+    pregunta con basura; needs_ocr=True con page_count >= 1 (o un rechazo limpio 400).
+    """
+    import zlib
+
+    import fitz  # PyMuPDF
+
+    caesar_lines = [
+        "$PDGRU ORUHV LULGLDQD 0DSD FRQFHSWXDO GH OD XQLGDG",
+        "/D PHPRULD FDFKH HV XQD PHPRULD UDSLGD VLWXDGD HQWUH HO SURFHVDGRU",
+        "(O SURFHVDGRU HMHFXWD LQVWUXFFLRQHV PHGLDQWH XQ FLFOR FRQWLQXR",
+        ',. & + . " / % $ # @ ! *',
+    ]
+    doc = fitz.open()
+    for _ in range(2):
+        page = doc.new_page()
+        y = 72
+        for line in caesar_lines * 4:
+            page.insert_text((50, y), line, fontsize=10)
+            y += 16
+    real_text_layer_pdf = doc.tobytes()
+    doc.close()
+
+    raw_stream = zlib.compress(
+        b'BT /F1 12 Tf 0 Td ($PDGRU ORUHV LULGLDQD 0DSD FRQFHSWXDO) Tj 0 -14 Td (,. & + . " / % $) Tj ET'
+    )
+    handmade_pdf = (
+        b"%PDF-1.4\n1 0 obj\n<< /Length " + str(len(raw_stream)).encode("ascii")
+        + b" /Filter /FlateDecode >>\nstream\n" + raw_stream + b"\nendstream\nendobj\n%%EOF"
+    )
+
+    for name, raw, expected_pages in (("cesar.pdf", real_text_layer_pdf, 2), ("manual.pdf", handmade_pdf, None)):
+        resp = _e2_post_document(name, raw, mc=3, tf=2, op=1)
+        assert resp.status_code in (200, 400), f"{name}: {resp.status_code} {resp.text}"
+        if resp.status_code == 400:
+            continue  # rechazo limpio
+        data = resp.json()
+        for q in data["questions"]:
+            combined = _e2_question_text(q)
+            for bad in _E2_GARBAGE + ("ORUHV", "FRQFHSWXDO", ",. & +"):
+                assert bad not in combined, f"{name}: basura {bad!r} en {combined}"
+        assert data["needs_ocr"] is True, f"{name}: debió solicitar OCR"
+        assert data["questions"] == []
+        assert data["ocr_reason"] and data["ocr_reason"].strip()
+        if expected_pages is not None:
+            assert data["page_count"] == expected_pages
+            reason = data["ocr_reason"].lower()
+            assert "fuente" in reason or "ilegible" in reason
+
+
+_E2_MULTILINGUAL = {
+    "es": (
+        "La fotosíntesis es el proceso mediante el cual las plantas transforman la luz solar en energía química.\n"
+        "La clorofila es el pigmento verde que absorbe la luz dentro de los cloroplastos.\n"
+        "La mitocondria es el orgánulo donde se realiza la respiración celular de la célula.\n"
+        "El ribosoma es la estructura celular que sintetiza las proteínas a partir del ARN mensajero.\n",
+        {"fotosíntesis", "clorofila", "mitocondria", "ribosoma"},
+    ),
+    "en": (
+        "Photosynthesis is the process by which plants convert sunlight into chemical energy.\n"
+        "Chlorophyll is the green pigment that absorbs light inside the chloroplasts.\n"
+        "The mitochondrion is the organelle where cellular respiration takes place in the cell.\n"
+        "The ribosome is the cellular structure that synthesizes proteins from messenger RNA.\n",
+        {"photosynthesis", "chlorophyll", "mitochondrion", "ribosome"},
+    ),
+    "fr": (
+        "La photosynthèse est le processus par lequel les plantes transforment la lumière du soleil en énergie chimique.\n"
+        "La chlorophylle est le pigment vert qui absorbe la lumière dans les chloroplastes.\n"
+        "La mitochondrie est l'organite où se déroule la respiration cellulaire dans la cellule.\n"
+        "Le ribosome est la structure cellulaire qui synthétise les protéines à partir de l'ARN messager.\n",
+        {"photosynthèse", "chlorophylle", "mitochondrie", "ribosome"},
+    ),
+    "pt": (
+        "A fotossíntese é o processo pelo qual as plantas transformam a luz solar em energia química.\n"
+        "A clorofila é o pigmento verde que absorve a luz dentro dos cloroplastos.\n"
+        "A mitocôndria é a organela onde ocorre a respiração celular da célula.\n"
+        "O ribossomo é a estrutura celular que sintetiza as proteínas a partir do RNA mensageiro.\n",
+        {"fotossíntese", "clorofila", "mitocôndria", "ribossomo"},
+    ),
+    "de": (
+        "Die Photosynthese ist der Prozess, durch den Pflanzen Sonnenlicht in chemische Energie umwandeln.\n"
+        "Das Chlorophyll ist der grüne Farbstoff, der das Licht in den Chloroplasten absorbiert.\n"
+        "Die Mitochondrie ist das Organell, in dem die Zellatmung der Zelle stattfindet.\n"
+        "Das Ribosom ist die Zellstruktur, die Proteine aus der Boten-RNA synthetisiert.\n",
+        {"photosynthese", "chlorophyll", "mitochondrie", "ribosom"},
+    ),
+}
+
+
+def test_e2_prueba5_multilingual_detection_terms_and_readable_questions():
+    """
+    Prueba 5: Español, Inglés, Francés, Portugués y Alemán -> detect_language correcto,
+    extract_key_terms con términos reales (sin stopwords ni basura) y reactivos coherentes
+    en el idioma del documento vía /api/generate-from-document.
+    """
+    from backend.services.study_generator_service import (
+        _STOPWORDS,
+        _strip_accents,
+        detect_language,
+        extract_key_terms,
+    )
+
+    for lang, (text, key_concepts) in _E2_MULTILINGUAL.items():
+        assert detect_language(text) == lang, f"Idioma mal detectado para {lang}"
+        terms = extract_key_terms(text, lang)
+        assert terms, f"{lang}: extract_key_terms devolvió vacío"
+        lowered = {t.lower() for t in terms}
+        assert len(lowered & key_concepts) >= 3, f"{lang}: términos clave insuficientes {terms}"
+        for t in terms:
+            assert _strip_accents(t.lower()) not in _STOPWORDS, f"{lang}: stopword como término: {t!r}"
+            for bad in _E2_GARBAGE:
+                assert bad not in t
+
+        resp = _e2_post_document(f"biologia_{lang}.txt", text.encode("utf-8"), mc=2, tf=2, op=1)
+        assert resp.status_code == 200, f"{lang}: {resp.text}"
+        data = resp.json()
+        _e2_assert_clean_generation(data, 2, 2, 1)
+        if data.get("detected_language"):
+            assert data["detected_language"] == lang
+        for t in data.get("detected_terms") or []:
+            assert _strip_accents(t.lower()) not in _STOPWORDS
+            for bad in _E2_GARBAGE:
+                assert bad not in t
+
+        q_text = " ".join(_e2_question_text(q) for q in data["questions"]).lower()
+        assert sum(1 for c in key_concepts if c in q_text) >= 2, f"{lang}: reactivos poco coherentes: {q_text}"
+        stems = " ".join(q["stem"] for q in data["questions"])
+        assert detect_language(stems) in (lang, "auto"), f"{lang}: enunciados en otro idioma: {stems}"
+
+
+def test_e2_endpoint_populates_detected_language_and_terms():
+    """
+    Contrato de ParseFileResponse: /api/generate-from-document debe poblar detected_language
+    y detected_terms (campos declarados en schemas.py) al generar reactivos de un documento legible.
+    """
+    from backend.services.study_generator_service import _STOPWORDS, _strip_accents
+
+    for lang in ("es", "en"):
+        text, key_concepts = _E2_MULTILINGUAL[lang]
+        resp = _e2_post_document(f"bio_{lang}.txt", text.encode("utf-8"), mc=2, tf=1, op=1)
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["detected_language"] == lang, f"detected_language no poblado: {data['detected_language']!r}"
+        assert data["detected_terms"], "detected_terms vacío en la respuesta del endpoint"
+        assert {t.lower() for t in data["detected_terms"]} & key_concepts
+        for t in data["detected_terms"]:
+            assert _strip_accents(t.lower()) not in _STOPWORDS
+
+
+def test_e2_prueba6_favicon_routes_and_frontend_ocr_modal_contract():
+    """
+    Prueba 6: /favicon.ico y /favicon.svg responden 200; frontend/index.html declara el ícono,
+    el panel OCR dentro del modal de documento con su mensaje de error, rango de páginas y
+    documento completo con aviso de minutos, cargadores perezosos de pdf.js/Tesseract.js y
+    ya no contiene los elementos eliminados.
+    """
+    import re
+    from pathlib import Path
+
+    r_ico = client.get("/favicon.ico")
+    assert r_ico.status_code == 200
+    assert r_ico.headers["content-type"].startswith("image/")
+    assert len(r_ico.content) > 0
+    r_svg = client.get("/favicon.svg")
+    assert r_svg.status_code == 200
+    assert "svg" in r_svg.headers["content-type"]
+    assert b"<svg" in r_svg.content[:4000]
+
+    html = Path("frontend/index.html").read_text(encoding="utf-8")
+    assert '<link rel="icon"' in html
+    assert 'href="/favicon.svg"' in html or 'href="/favicon.ico"' in html
+
+    modal_idx = html.find('id="studyDocModal"')
+    ocr_idx = html.find('id="studyOcrPanel"')
+    assert modal_idx != -1 and ocr_idx != -1
+    assert ocr_idx > modal_idx, "#studyOcrPanel debe vivir dentro de #studyDocModal"
+    err_idx = html.find('v-if="studyError"', modal_idx)
+    assert modal_idx < err_idx < ocr_idx, "El mensaje studyError debe mostrarse dentro de #studyDocModal"
+    assert "{{ studyError }}" in html[modal_idx:ocr_idx]
+
+    ocr_panel = html[ocr_idx: ocr_idx + 12000]
+    assert 'value="range"' in ocr_panel
+    assert 'v-model.number="ocrForm.from"' in ocr_panel
+    assert 'v-model.number="ocrForm.to"' in ocr_panel
+    assert 'value="all"' in ocr_panel
+    assert "documento completo" in ocr_panel.lower()
+    assert "ocrEstimateLabel" in ocr_panel
+    assert re.search(r"aprox\. \$\{minMin\} a \$\{maxMin\} minutos", html), "Falta el aviso de tiempo en minutos"
+
+    assert re.search(r"(?:const|function)\s+loadPdfJs\b", html), "Falta el cargador perezoso loadPdfJs"
+    assert re.search(r"(?:const|function)\s+loadTesseractJs\b", html), "Falta el cargador perezoso loadTesseractJs"
+
+    for removed in (
+        'id="livePreviewStep2"',
+        'id="railSampleSelect"',
+        "btnHowToUse",
+        "¿Cómo se usa?",
+        "Varios exámenes distintos en segundos, sin errores al calificar",
+    ):
+        assert removed not in html, f"Elemento eliminado reaparece: {removed!r}"
+    assert not re.search(r"<button[^>]*>\s*\?\s*</button>", html), "Persisten botones '?' de ayuda"

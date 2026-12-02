@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" href="/favicon.ico" />
   <title>Generador de Exámenes BUAP | Bruno Morales Prado & Carlos Zárate Castillo</title>
   <!-- Google Fonts: Plus Jakarta Sans + Instrument Serif + JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1966,8 +1968,8 @@
       v-if="studyModalOpen"
       id="studyDocModal"
       class="fixed inset-0 z-50 modal-backdrop flex items-start sm:items-center justify-center p-3 sm:p-6 overflow-y-auto"
-      @click.self="!isGeneratingStudy && (studyModalOpen = false)"
-      @keydown.esc="!isGeneratingStudy && (studyModalOpen = false)"
+      @click.self="closeStudyModal"
+      @keydown.esc="closeStudyModal"
     >
       <div class="bg-white rounded-2xl w-full max-w-2xl shadow-2xl border border-slate-200 my-4 flex flex-col max-h-[94vh]">
         <!-- Cabecera -->
@@ -1986,7 +1988,7 @@
             <button
               type="button"
               :disabled="isGeneratingStudy"
-              @click="studyModalOpen = false"
+              @click="closeStudyModal"
               class="w-8 h-8 rounded-lg hover:bg-white/10 text-sky-100 flex items-center justify-center disabled:opacity-40"
               title="Cerrar"
             >
@@ -1995,8 +1997,228 @@
           </div>
         </div>
 
+        <!-- Avisos fijos bajo la cabecera: siempre a la vista dentro del modal -->
+        <div v-if="studyError || studyStatusMsg || ocrProgress.active" class="px-6 pt-4 space-y-2.5 shrink-0">
+          <div
+            v-if="studyError"
+            role="alert"
+            class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 flex items-start gap-3"
+          >
+            <svg class="w-5 h-5 text-rose-600 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+            <div class="text-xs text-rose-800 leading-relaxed flex-1">
+              <div class="font-bold">No pudimos continuar</div>
+              <div class="mt-0.5">{{ studyError }}</div>
+            </div>
+            <button
+              type="button"
+              @click="studyError = ''"
+              class="w-6 h-6 rounded-md text-rose-500 hover:bg-rose-100 flex items-center justify-center shrink-0"
+              title="Ocultar aviso"
+            >
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+
+          <div
+            v-if="studyStatusMsg && !studyError"
+            role="status"
+            class="rounded-xl border border-buap-celeste/40 bg-buap-light/50 px-4 py-3 flex items-start gap-3"
+          >
+            <svg v-if="isGeneratingStudy" class="w-5 h-5 text-buap-celeste study-spinner shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+              <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
+            </svg>
+            <svg v-else class="w-5 h-5 text-buap-celeste shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
+            </svg>
+            <div class="text-xs text-buap-navy font-semibold leading-relaxed">{{ studyStatusMsg }}</div>
+          </div>
+
+          <!-- Progreso de la lectura visual (PDF escaneado o imagen) -->
+          <div v-if="ocrProgress.active" class="rounded-xl border border-buap-celeste/40 bg-white px-4 py-3 space-y-2" aria-live="polite">
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex items-center gap-2 min-w-0">
+                <svg class="w-4 h-4 text-buap-celeste study-spinner shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+                  <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
+                </svg>
+                <span class="text-xs font-bold text-buap-navy truncate">{{ ocrProgress.label || 'Leyendo visualmente...' }}</span>
+              </div>
+              <span class="text-xs font-mono font-bold tabular-nums text-buap-navy shrink-0">{{ ocrProgress.percent }}%</span>
+            </div>
+            <div class="h-2 rounded-full bg-slate-100 overflow-hidden">
+              <div class="h-full bg-buap-celeste transition-all duration-300" :style="{ width: ocrProgress.percent + '%' }"></div>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-[11px] text-slate-500">La lectura se hace en tu navegador, sin costo y sin claves.</span>
+              <button
+                type="button"
+                @click="cancelOcr"
+                class="px-3 py-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-[11px] font-bold text-rose-700 shrink-0"
+              >
+                Cancelar lectura
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- Cuerpo -->
         <div class="px-6 py-5 space-y-5 overflow-y-auto">
+          <!-- Lectura parcial tras cancelar: usar lo leído o descartarlo -->
+          <div
+            v-if="ocrPartial.open && !ocrProgress.active"
+            class="rounded-xl border border-buap-navy/20 bg-buap-light/40 p-4 space-y-3"
+          >
+            <div class="flex items-start gap-3">
+              <svg class="w-5 h-5 text-buap-navy shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>
+              </svg>
+              <div class="text-xs leading-relaxed">
+                <div class="font-bold text-buap-navy">Detuviste la lectura: alcanzamos a leer {{ ocrPartial.pagesRead }} de {{ ocrPartial.total }} páginas</div>
+                <div class="text-slate-600 mt-0.5">Ya tenemos texto suficiente de esas páginas. ¿Quieres crear las preguntas solo con lo que se alcanzó a leer?</div>
+              </div>
+            </div>
+            <div class="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                :disabled="isGeneratingStudy"
+                @click="discardOcrPartial()"
+                class="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-40"
+              >
+                Descartar lo leído
+              </button>
+              <button
+                type="button"
+                :disabled="isGeneratingStudy"
+                @click="useOcrPartialText"
+                class="btn-cta-celeste px-4 py-2 rounded-xl text-xs font-extrabold disabled:opacity-50"
+              >
+                Crear preguntas con {{ ocrPartial.pagesRead }} {{ ocrPartial.pagesRead === 1 ? 'página' : 'páginas' }}
+              </button>
+            </div>
+          </div>
+
+          <!-- Panel de lectura visual (OCR) para PDF escaneado o con fuente protegida -->
+          <div
+            v-if="ocrPrompt.open && !ocrPartial.open"
+            id="studyOcrPanel"
+            class="rounded-2xl border border-buap-navy/25 overflow-hidden"
+          >
+            <div class="bg-buap-navy text-white px-4 py-3 flex items-start gap-3">
+              <svg class="w-5 h-5 text-buap-celeste shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+              </svg>
+              <div class="text-xs leading-relaxed">
+                <div class="font-extrabold text-sm">Leer el PDF visualmente</div>
+                <div class="text-sky-100/90 mt-0.5">
+                  Este PDF está escaneado como imagen o tiene una fuente protegida
+                  <template v-if="ocrPrompt.totalPages">({{ ocrPrompt.totalPages }} {{ ocrPrompt.totalPages === 1 ? 'página detectada' : 'páginas detectadas' }})</template>.
+                  Podemos leerlo visualmente directo en tu navegador sin costo.
+                </div>
+              </div>
+            </div>
+
+            <div class="p-4 space-y-4 bg-white">
+              <!-- Idioma del documento -->
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">¿En qué idioma está el documento?</label>
+                <select
+                  v-model="ocrForm.lang"
+                  :disabled="isGeneratingStudy"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-buap-celeste disabled:opacity-60"
+                >
+                  <option v-for="opt in ocrLanguageOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+                </select>
+              </div>
+
+              <!-- Qué páginas leer -->
+              <div class="space-y-2">
+                <div class="text-[11px] font-semibold text-slate-600">¿Qué páginas leemos?</div>
+                <label
+                  class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition"
+                  :class="ocrForm.mode === 'range' ? 'border-buap-navy bg-buap-light/40 ring-1 ring-buap-navy' : 'border-slate-200 hover:border-slate-300'"
+                >
+                  <input type="radio" value="range" v-model="ocrForm.mode" :disabled="isGeneratingStudy" class="mt-1 text-buap-navy" />
+                  <div class="text-xs flex-1">
+                    <div class="font-bold text-slate-900">Por rango <span class="font-medium text-slate-500">(recomendado para libros largos)</span></div>
+                    <div class="mt-2 flex flex-wrap items-center gap-2 text-slate-700">
+                      <span>Leer de la página</span>
+                      <input
+                        v-model.number="ocrForm.from"
+                        type="number"
+                        min="1"
+                        :max="ocrPrompt.totalPages || null"
+                        :disabled="isGeneratingStudy || ocrForm.mode !== 'range'"
+                        @focus="ocrForm.mode = 'range'"
+                        class="w-16 px-2 py-1 rounded-lg border border-slate-200 bg-white text-xs font-mono font-bold tabular-nums text-center focus:outline-none focus:border-buap-celeste disabled:opacity-60"
+                      />
+                      <span>a la</span>
+                      <input
+                        v-model.number="ocrForm.to"
+                        type="number"
+                        min="1"
+                        :max="ocrPrompt.totalPages || null"
+                        :disabled="isGeneratingStudy || ocrForm.mode !== 'range'"
+                        class="w-16 px-2 py-1 rounded-lg border border-slate-200 bg-white text-xs font-mono font-bold tabular-nums text-center focus:outline-none focus:border-buap-celeste disabled:opacity-60"
+                      />
+                    </div>
+                  </div>
+                </label>
+                <label
+                  class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition"
+                  :class="ocrForm.mode === 'all' ? 'border-buap-navy bg-buap-light/40 ring-1 ring-buap-navy' : 'border-slate-200 hover:border-slate-300'"
+                >
+                  <input type="radio" value="all" v-model="ocrForm.mode" :disabled="isGeneratingStudy" class="mt-1 text-buap-navy" />
+                  <div class="text-xs">
+                    <div class="font-bold text-slate-900">
+                      Leer documento completo<template v-if="ocrPrompt.totalPages"> ({{ ocrPrompt.totalPages }} {{ ocrPrompt.totalPages === 1 ? 'página' : 'páginas' }})</template>
+                    </div>
+                    <div class="text-[11px] text-slate-500 mt-0.5">Todas las páginas, una por una.</div>
+                  </div>
+                </label>
+              </div>
+
+              <!-- Aviso de tiempo estimado -->
+              <div
+                v-if="ocrSelectedPages > 10 || ocrForm.mode === 'all'"
+                class="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 flex items-start gap-3"
+              >
+                <svg class="w-5 h-5 text-amber-600 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+                </svg>
+                <div class="text-xs text-amber-900 leading-relaxed">
+                  <strong>Aviso:</strong> los archivos grandes tardan más tiempo porque se leen página por página en tu navegador
+                  (puede demorar {{ ocrEstimateLabel }}). Puedes cancelar en cualquier momento.
+                </div>
+              </div>
+              <div v-else class="text-[11px] text-slate-500">
+                Tiempo estimado: {{ ocrEstimateLabel }}.
+              </div>
+
+              <div class="flex flex-wrap justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  @click="cancelOcr"
+                  :disabled="isGeneratingStudy && !ocrProgress.active"
+                  class="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-700 text-xs font-semibold text-slate-700 disabled:opacity-40"
+                >
+                  Cancelar lectura
+                </button>
+                <button
+                  type="button"
+                  @click="runBrowserOcrAndGenerate"
+                  :disabled="isGeneratingStudy || studyTotalQuestions === 0"
+                  class="btn-cta-celeste px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 disabled:opacity-50"
+                >
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+                  </svg>
+                  <span v-if="ocrProgress.active">Leyendo páginas...</span>
+                  <span v-else>Iniciar lectura visual y crear preguntas</span>
+                </button>
+              </div>
+            </div>
+          </div>
           <!-- 1. Subir archivo o pegar texto -->
           <div class="space-y-3">
             <div class="text-xs font-bold text-slate-800">1. Sube un documento de estudio o pega el texto del tema</div>
@@ -2013,7 +2235,7 @@
               <input
                 ref="studyFileInput"
                 type="file"
-                accept=".pdf,.docx,.txt,.md"
+                accept=".pdf,.pptx,.ppsx,.odp,.docx,.odt,.rtf,.txt,.md,.html,.png,.jpg,.jpeg,.webp"
                 class="hidden"
                 @change="handleStudyFileSelect"
               />
@@ -2032,7 +2254,7 @@
                     Haz clic para elegir tu documento o arrástralo aquí
                   </div>
                   <div class="text-[11px] text-slate-500">
-                    Acepta <strong>PDF (.pdf)</strong>, <strong>Word (.docx)</strong> o <strong>Texto (.txt)</strong> con apuntes, lecturas o temarios.
+                    Acepta <strong>PDF (.pdf)</strong>, <strong>Diapositivas (.pptx, .odp)</strong>, <strong>Word (.docx, .odt, .rtf)</strong>, <strong>Texto (.txt, .md)</strong> e <strong>Imágenes o capturas (.png, .jpg, .webp)</strong> en cualquier idioma.
                   </div>
                 </div>
               </div>
@@ -2044,6 +2266,24 @@
               >
                 Quitar archivo
               </button>
+            </div>
+
+            <!-- Idioma para leer una imagen o captura -->
+            <div
+              v-if="studyIsImageFile"
+              class="rounded-xl border border-slate-200 bg-slate-50/60 p-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3"
+            >
+              <div class="text-[11px] text-slate-600 flex-1">
+                <span class="font-bold text-slate-800">Leeremos tu imagen en el navegador.</span>
+                Elige el idioma del texto para que salga más limpio.
+              </div>
+              <select
+                v-model="ocrForm.lang"
+                :disabled="isGeneratingStudy"
+                class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:border-buap-celeste disabled:opacity-60"
+              >
+                <option v-for="opt in ocrLanguageOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+              </select>
             </div>
 
             <!-- Pegar texto directamente -->
@@ -2175,7 +2415,7 @@
 
           <!-- Estado de carga amigable -->
           <div
-            v-if="isGeneratingStudy"
+            v-if="isGeneratingStudy && !ocrProgress.active && !studyStatusMsg"
             class="rounded-xl bg-buap-light/60 border border-buap-celeste/40 p-4 flex items-center gap-3"
           >
             <svg class="w-5 h-5 text-buap-celeste study-spinner shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
@@ -2197,12 +2437,13 @@
             <button
               type="button"
               :disabled="isGeneratingStudy"
-              @click="studyModalOpen = false"
+              @click="closeStudyModal"
               class="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-40"
             >
               Cancelar
             </button>
             <button
+              v-if="!ocrPrompt.open && !ocrPartial.open"
               type="button"
               @click="submitStudyGenerator"
               :disabled="isGeneratingStudy || studyTotalQuestions === 0 || (!studyForm.file && (!studyForm.text || studyForm.text.trim().length < 20))"
@@ -2211,7 +2452,8 @@
               <svg v-if="!isGeneratingStudy" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="20 6 9 17 4 12"/>
               </svg>
-              <span v-if="isGeneratingStudy">Redactando preguntas...</span>
+              <span v-if="isGeneratingStudy && ocrProgress.active">Leyendo la imagen...</span>
+              <span v-else-if="isGeneratingStudy">Redactando preguntas...</span>
               <span v-else>Crear preguntas con sus respuestas</span>
             </button>
           </div>
@@ -3539,36 +3781,556 @@
           Math.max(0, Number(studyForm.open_count) || 0)
         );
 
+        // Avisos visibles dentro del modal (no detrás del fondo oscuro)
+        const studyError = ref('');
+        const studyStatusMsg = ref('');
+
+        const STUDY_ALLOWED_EXT = ['pdf', 'pptx', 'ppsx', 'odp', 'docx', 'odt', 'rtf', 'txt', 'md', 'html', 'htm', 'png', 'jpg', 'jpeg', 'webp'];
+        const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'webp'];
+        const fileExtension = (f) => {
+          const name = (f && f.name) || '';
+          const dot = name.lastIndexOf('.');
+          return dot >= 0 ? name.slice(dot + 1).toLowerCase() : '';
+        };
+        const isImageFile = (f) => Boolean(f) && (IMAGE_EXT.includes(fileExtension(f)) || /^image\/(png|jpe?g|webp)$/i.test(f.type || ''));
+        const isPdfFile = (f) => Boolean(f) && (fileExtension(f) === 'pdf' || f.type === 'application/pdf');
+        const studyIsImageFile = computed(() => isImageFile(studyForm.file));
+
+        // ---- Lectura visual (OCR) en el navegador: PDF.js + Tesseract.js bajo demanda ----
+        const PDFJS_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+        const PDFJS_WORKER_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        const TESSERACT_SRC = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+        const OCR_RENDER_SCALE = 1.8;
+        const OCR_SECONDS_MIN = 4;
+        const OCR_SECONDS_MAX = 6;
+
+        const ocrLanguageOptions = [
+          { value: 'spa+eng', label: 'Automático (Español + Inglés)' },
+          { value: 'spa', label: 'Español' },
+          { value: 'eng', label: 'Inglés' },
+          { value: 'fra', label: 'Francés' },
+          { value: 'por', label: 'Portugués' },
+          { value: 'deu', label: 'Alemán' },
+          { value: 'ita', label: 'Italiano' },
+          { value: 'spa+eng+fra', label: 'Multilingüe europeo (Español + Inglés + Francés)' }
+        ];
+
+        const ocrPrompt = reactive({ open: false, totalPages: 0, filename: '', reason: '' });
+        const ocrForm = reactive({ lang: 'spa+eng', mode: 'range', from: 1, to: 10 });
+        const ocrProgress = reactive({ active: false, percent: 0, current: 0, total: 0, label: '' });
+        const ocrPartial = reactive({ open: false, text: '', pagesRead: 0, total: 0, title: '' });
+        let ocrCancelled = false;
+        let ocrWorker = null;
+        let ocrPageIndex = 0;
+        let ocrCancelSignal = null;
+
+        // Permite cortar al instante cualquier paso de la lectura (descarga, render u OCR)
+        const armOcrCancelSignal = () => {
+          let fire = () => {};
+          const promise = new Promise((_, reject) => {
+            fire = () => reject(new Error('cancelled'));
+          });
+          promise.catch(() => {});
+          ocrCancelSignal = { promise, fire };
+        };
+        const cancellable = (p) => (ocrCancelSignal ? Promise.race([p, ocrCancelSignal.promise]) : p);
+
+        const scriptPromises = {};
+        const loadScriptOnce = (src) => {
+          if (scriptPromises[src]) return scriptPromises[src];
+          scriptPromises[src] = new Promise((resolve, reject) => {
+            const tag = document.createElement('script');
+            tag.src = src;
+            tag.async = true;
+            tag.onload = () => resolve();
+            tag.onerror = () => {
+              delete scriptPromises[src];
+              tag.remove();
+              reject(new Error('No pudimos descargar el lector visual. Revisa tu conexión a internet e inténtalo de nuevo.'));
+            };
+            document.head.appendChild(tag);
+          });
+          return scriptPromises[src];
+        };
+
+        const loadPdfJs = async () => {
+          if (!window.pdfjsLib) await loadScriptOnce(PDFJS_SRC);
+          const lib = window.pdfjsLib;
+          if (!lib) throw new Error('No pudimos preparar el lector de PDF en este navegador.');
+          lib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_SRC;
+          return lib;
+        };
+
+        const loadTesseractJs = async () => {
+          if (!window.Tesseract) await loadScriptOnce(TESSERACT_SRC);
+          if (!window.Tesseract) throw new Error('No pudimos preparar el lector visual en este navegador.');
+          return window.Tesseract;
+        };
+
+        const ocrPageBounds = () => {
+          const total = Math.max(0, Number(ocrPrompt.totalPages) || 0);
+          if (ocrForm.mode === 'all' && total > 0) return { from: 1, to: total };
+          let from = Math.max(1, Math.floor(Number(ocrForm.from) || 1));
+          let to = Math.max(1, Math.floor(Number(ocrForm.to) || from));
+          if (total > 0) {
+            from = Math.min(from, total);
+            to = Math.min(to, total);
+          }
+          if (to < from) to = from;
+          return { from, to };
+        };
+
+        const ocrSelectedPages = computed(() => {
+          const { from, to } = ocrPageBounds();
+          return Math.max(1, to - from + 1);
+        });
+
+        const formatOcrDuration = (pages) => {
+          const minSec = pages * OCR_SECONDS_MIN;
+          const maxSec = pages * OCR_SECONDS_MAX;
+          if (maxSec < 90) return `aprox. ${minSec} a ${maxSec} segundos`;
+          const minMin = Math.max(1, Math.round(minSec / 60));
+          const maxMin = Math.max(minMin + 1, Math.ceil(maxSec / 60));
+          return `aprox. ${minMin} a ${maxMin} minutos`;
+        };
+
+        const ocrEstimateLabel = computed(() => {
+          const pages = ocrSelectedPages.value;
+          return `${formatOcrDuration(pages)} para ${pages} ${pages === 1 ? 'página' : 'páginas'}`;
+        });
+
+        const cleanOcrText = (raw) => String(raw || '')
+          .replace(/\r/g, '')
+          .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\uFFFD]/g, '')
+          .replace(/(\p{L})-\n(\p{Ll})/gu, '$1$2')
+          .replace(/[ \t\u00A0]+/g, ' ')
+          .split('\n')
+          .map((line) => line.trim())
+          .filter((line) => !line || (line.match(/[\p{L}\p{N}]/gu) || []).length >= 2)
+          .join('\n')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim();
+
+        const readApiError = (data, fallback) => {
+          const detail = data && data.detail;
+          if (typeof detail === 'string' && detail.trim()) return detail;
+          if (Array.isArray(detail) && detail.length) {
+            return detail.map((d) => (d && (d.msg || d.message)) || '').filter(Boolean).join(' ') || fallback;
+          }
+          if (detail && typeof detail === 'object') return detail.message || detail.detail || fallback;
+          return (data && data.message) || fallback;
+        };
+
+        const titleFromFile = (f) => {
+          const name = (f && f.name) || '';
+          return name.replace(/\.[^.]+$/, '').trim() || 'Documento leído visualmente';
+        };
+
+        const resetOcrProgress = () => {
+          ocrProgress.active = false;
+          ocrProgress.percent = 0;
+          ocrProgress.current = 0;
+          ocrProgress.total = 0;
+          ocrProgress.label = '';
+        };
+
+        const discardOcrPartial = (silent = false) => {
+          ocrPartial.open = false;
+          ocrPartial.text = '';
+          ocrPartial.pagesRead = 0;
+          ocrPartial.total = 0;
+          ocrPartial.title = '';
+          if (silent !== true) studyStatusMsg.value = 'Descartamos lo que se había leído. No se creó ninguna pregunta.';
+        };
+
+        const closeOcrPrompt = () => {
+          if (ocrProgress.active) return;
+          ocrPrompt.open = false;
+          ocrPrompt.totalPages = 0;
+          ocrPrompt.filename = '';
+          ocrPrompt.reason = '';
+        };
+
+        const terminateOcrWorker = async () => {
+          const worker = ocrWorker;
+          ocrWorker = null;
+          if (worker) {
+            try { await worker.terminate(); } catch (e) { /* ya estaba detenido */ }
+          }
+        };
+
+        const createOcrWorker = async (Tesseract) => {
+          await terminateOcrWorker();
+          const worker = await Tesseract.createWorker(ocrForm.lang || 'spa+eng', 1, {
+            logger: (m) => {
+              if (!ocrProgress.active || !m || m.status !== 'recognizing text') return;
+              const total = Math.max(1, ocrProgress.total);
+              const fraction = Math.min(1, Math.max(0, Number(m.progress) || 0));
+              ocrProgress.percent = Math.min(99, Math.round(((ocrPageIndex + fraction) / total) * 100));
+            }
+          });
+          if (ocrCancelled) {
+            // Se canceló mientras se preparaba: no dejamos el lector encendido
+            try { await worker.terminate(); } catch (e) { /* sin efecto */ }
+            throw new Error('cancelled');
+          }
+          ocrWorker = worker;
+          return ocrWorker;
+        };
+
+        const cancelOcr = () => {
+          if (!ocrProgress.active) {
+            closeOcrPrompt();
+            return;
+          }
+          ocrCancelled = true;
+          ocrProgress.label = 'Deteniendo la lectura...';
+          if (ocrCancelSignal) ocrCancelSignal.fire();
+          // Detener el lector corta la página en curso de inmediato
+          terminateOcrWorker();
+        };
+
+        const openOcrPrompt = async (info) => {
+          const file = studyForm.file;
+          const reported = Number(info && (info.page_count ?? info.total_pages ?? info.pages)) || 0;
+          ocrPrompt.filename = file ? file.name : (info && info.filename) || 'tu PDF';
+          ocrPrompt.reason = (info && (info.ocr_reason || (Array.isArray(info.warnings) && info.warnings[0]))) || '';
+          ocrPrompt.totalPages = reported;
+          ocrForm.mode = 'range';
+          ocrForm.from = 1;
+          ocrForm.to = reported > 0 ? Math.min(10, reported) : 10;
+          discardOcrPartial(true);
+          studyError.value = '';
+          studyStatusMsg.value = '';
+          ocrPrompt.open = true;
+          nextTick(() => {
+            const panel = document.getElementById('studyOcrPanel');
+            if (panel) panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
+          });
+
+          // Si el servidor no informó cuántas páginas tiene, las contamos aquí mismo
+          if (!reported && file && isPdfFile(file)) {
+            try {
+              const pdfjsLib = await loadPdfJs();
+              const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+              if (ocrPrompt.open && studyForm.file === file) {
+                ocrPrompt.totalPages = pdf.numPages;
+                ocrForm.to = Math.min(10, pdf.numPages);
+              }
+              pdf.destroy();
+            } catch (e) {
+              // Se vuelve a intentar al iniciar la lectura
+            }
+          }
+        };
+
+        const applyGeneratedQuestions = (data, fallbackName) => {
+          const baseOffset = questions.value.length;
+          const generated = (data.questions || []).map((q, i) => normalizeQuestion(q, baseOffset + i));
+          if (generated.length === 0) {
+            throw new Error('Leímos el contenido, pero no alcanzó para redactar preguntas. Prueba con más páginas o agrega apuntes en el cuadro de texto.');
+          }
+
+          if (studyForm.mode === 'replace' || questions.value.length === 0) {
+            questions.value = generated;
+            config.questions_per_topic = {};
+          } else {
+            questions.value = [...questions.value, ...generated];
+          }
+
+          lastUploadedFilename.value = data.filename || fallbackName || 'Apuntes de clase';
+          syncTopicQuotas();
+          saveToLocalStorage();
+
+          const topicCount = Object.keys(data.topics || {}).length || Object.keys(topicsMap.value).length;
+          studyError.value = '';
+          studyStatusMsg.value = '';
+          closeOcrPrompt();
+          discardOcrPartial(true);
+          studyModalOpen.value = false;
+          currentStep.value = 1;
+          showNotify(
+            'success',
+            `Listo: creamos ${generated.length} preguntas con sus respuestas organizadas en ${topicCount} ${topicCount === 1 ? 'tema' : 'temas'}.`
+          );
+        };
+
+        const clampCount = (v) => String(Math.max(0, Math.min(30, Number(v) || 0)));
+
+        // Envía el texto leído en el navegador para redactar las preguntas
+        const sendTextForQuestions = async (readText, title) => {
+          const pasted = (studyForm.text || '').trim();
+          const text = [readText, pasted].filter(Boolean).join('\n\n').trim();
+          studyStatusMsg.value = 'Ya tenemos el texto. Ahora estamos redactando las preguntas con sus respuestas...';
+          const res = await fetch('/api/generate-from-text', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              text,
+              title: title || 'Documento leído visualmente',
+              mc_count: Number(clampCount(studyForm.mc_count)),
+              tf_count: Number(clampCount(studyForm.tf_count)),
+              open_count: Number(clampCount(studyForm.open_count)),
+              include_sub_items: Boolean(studyForm.include_sub_items),
+              focus: studyForm.focus || 'mixto'
+            })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(readApiError(data, 'No pudimos redactar las preguntas con el texto leído.'));
+          }
+          applyGeneratedQuestions(data, title);
+        };
+
+        // Caso A: imagen o captura subida
+        const runImageOcrAndGenerate = async (file) => {
+          ocrCancelled = false;
+          isGeneratingStudy.value = true;
+          studyError.value = '';
+          studyStatusMsg.value = '';
+          ocrPageIndex = 0;
+          ocrProgress.active = true;
+          ocrProgress.total = 1;
+          ocrProgress.current = 1;
+          ocrProgress.percent = 0;
+          ocrProgress.label = 'Preparando el lector visual...';
+          armOcrCancelSignal();
+          try {
+            const Tesseract = await cancellable(loadTesseractJs());
+            if (ocrCancelled) throw new Error('cancelled');
+            const worker = await cancellable(createOcrWorker(Tesseract));
+            if (ocrCancelled) throw new Error('cancelled');
+            ocrProgress.label = 'Leyendo visualmente tu imagen...';
+            const { data } = await cancellable(worker.recognize(file));
+            await terminateOcrWorker();
+            const text = cleanOcrText(data && data.text);
+            resetOcrProgress();
+            if (ocrCancelled) throw new Error('cancelled');
+            if (text.length < 20 && (studyForm.text || '').trim().length < 20) {
+              studyError.value = 'No logramos leer texto suficiente en la imagen. Prueba con una captura más nítida o elige el idioma correcto.';
+              return;
+            }
+            await sendTextForQuestions(text, titleFromFile(file));
+          } catch (err) {
+            if (ocrCancelled) {
+              studyStatusMsg.value = 'Cancelaste la lectura de la imagen. No se creó ninguna pregunta.';
+            } else {
+              studyError.value = err.message || 'Ocurrió un problema al leer la imagen.';
+            }
+          } finally {
+            await terminateOcrWorker();
+            resetOcrProgress();
+            isGeneratingStudy.value = false;
+          }
+        };
+
+        // Caso B: PDF escaneado o con fuente protegida, página por página
+        const readPdfPagesVisually = async (file) => {
+          const result = { pages: [], pagesRead: 0, pageCount: 0, cancelled: false };
+          let pdf = null;
+          try {
+            ocrProgress.label = 'Preparando el lector visual...';
+            const [pdfjsLib, Tesseract] = await cancellable(Promise.all([loadPdfJs(), loadTesseractJs()]));
+            if (ocrCancelled) { result.cancelled = true; return result; }
+
+            pdf = await cancellable(pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise);
+            ocrPrompt.totalPages = pdf.numPages;
+            const { from, to } = ocrPageBounds();
+            result.pageCount = to - from + 1;
+            ocrProgress.total = result.pageCount;
+
+            ocrProgress.label = `Descargando el idioma del documento (${(ocrLanguageOptions.find((o) => o.value === ocrForm.lang) || {}).label || ocrForm.lang})...`;
+            const worker = await cancellable(createOcrWorker(Tesseract));
+
+            for (let p = from; p <= to; p += 1) {
+              if (ocrCancelled) break;
+              ocrPageIndex = p - from;
+              ocrProgress.current = ocrPageIndex + 1;
+              ocrProgress.percent = Math.round((ocrPageIndex / result.pageCount) * 100);
+              ocrProgress.label = `Leyendo visualmente página ${ocrPageIndex + 1} de ${result.pageCount}...` +
+                (from > 1 ? ` (página ${p} del PDF)` : '');
+
+              const page = await cancellable(pdf.getPage(p));
+              const viewport = page.getViewport({ scale: OCR_RENDER_SCALE });
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.ceil(viewport.width);
+              canvas.height = Math.ceil(viewport.height);
+              const ctx = canvas.getContext('2d', { willReadFrequently: true });
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+              await cancellable(page.render({ canvasContext: ctx, viewport }).promise);
+              if (ocrCancelled) break;
+
+              const { data } = await cancellable(worker.recognize(canvas));
+              const text = cleanOcrText(data && data.text);
+              if (text) result.pages.push(text);
+              result.pagesRead += 1;
+
+              page.cleanup();
+              canvas.width = 0;
+              canvas.height = 0;
+            }
+            result.cancelled = ocrCancelled;
+            return result;
+          } catch (err) {
+            if (ocrCancelled) {
+              result.cancelled = true;
+              return result;
+            }
+            throw err;
+          } finally {
+            await terminateOcrWorker();
+            if (pdf) {
+              try { pdf.destroy(); } catch (e) { /* sin efecto */ }
+            }
+          }
+        };
+
+        const runBrowserOcrAndGenerate = async () => {
+          if (isGeneratingStudy.value) return;
+          const file = studyForm.file;
+          if (!file || !isPdfFile(file)) {
+            studyError.value = 'Vuelve a elegir el PDF para poder leerlo visualmente.';
+            return;
+          }
+          if (studyTotalQuestions.value === 0) {
+            studyError.value = 'Elige al menos 1 pregunta para generar.';
+            return;
+          }
+
+          ocrCancelled = false;
+          discardOcrPartial(true);
+          studyError.value = '';
+          studyStatusMsg.value = '';
+          isGeneratingStudy.value = true;
+          ocrPageIndex = 0;
+          ocrProgress.active = true;
+          ocrProgress.percent = 0;
+          ocrProgress.current = 0;
+          ocrProgress.total = ocrSelectedPages.value;
+
+          const title = titleFromFile(file);
+          armOcrCancelSignal();
+          try {
+            const result = await readPdfPagesVisually(file);
+            const readText = result.pages.join('\n\n').trim();
+            resetOcrProgress();
+
+            if (result.cancelled) {
+              if (result.pagesRead > 0 && readText.length >= 200) {
+                ocrPartial.text = readText;
+                ocrPartial.pagesRead = result.pagesRead;
+                ocrPartial.total = result.pageCount;
+                ocrPartial.title = title;
+                ocrPartial.open = true;
+              } else {
+                studyStatusMsg.value = 'Cancelaste la lectura. No se creó ninguna pregunta.';
+              }
+              return;
+            }
+
+            if (readText.length < 20 && (studyForm.text || '').trim().length < 20) {
+              studyError.value = 'No logramos leer texto en esas páginas. Prueba con otro idioma o con otro rango de páginas.';
+              return;
+            }
+            await sendTextForQuestions(readText, title);
+          } catch (err) {
+            studyError.value = err.message || 'Ocurrió un problema al leer el PDF visualmente.';
+          } finally {
+            resetOcrProgress();
+            isGeneratingStudy.value = false;
+          }
+        };
+
+        const useOcrPartialText = async () => {
+          if (isGeneratingStudy.value || !ocrPartial.text) return;
+          const text = ocrPartial.text;
+          const title = ocrPartial.title || titleFromFile(studyForm.file);
+          studyError.value = '';
+          isGeneratingStudy.value = true;
+          try {
+            await sendTextForQuestions(text, title);
+          } catch (err) {
+            studyError.value = err.message || 'Ocurrió un problema al redactar las preguntas.';
+          } finally {
+            isGeneratingStudy.value = false;
+          }
+        };
+
         const openStudyModal = () => {
           studyForm.mode = questions.value.length > 0 ? 'append' : 'replace';
+          if (!isGeneratingStudy.value) {
+            studyError.value = '';
+            studyStatusMsg.value = '';
+          }
           studyModalOpen.value = true;
+        };
+
+        const closeStudyModal = () => {
+          if (isGeneratingStudy.value) return;
+          studyModalOpen.value = false;
+        };
+
+        const setStudyFile = (f) => {
+          if (!f || isGeneratingStudy.value) return;
+          if (!STUDY_ALLOWED_EXT.includes(fileExtension(f))) {
+            studyError.value = `No podemos leer archivos "${f.name}". Usa PDF, diapositivas (.pptx, .odp), Word (.docx, .odt, .rtf), texto (.txt, .md) o imágenes (.png, .jpg, .webp).`;
+            return;
+          }
+          studyForm.file = f;
         };
 
         const handleStudyFileSelect = (evt) => {
           const f = evt.target.files?.[0];
-          if (f) studyForm.file = f;
+          if (f) setStudyFile(f);
           evt.target.value = '';
         };
 
         const handleStudyFileDrop = (evt) => {
           studyDragging.value = false;
           const f = evt.dataTransfer?.files?.[0];
-          if (f) studyForm.file = f;
+          if (f) setStudyFile(f);
         };
 
         const clearStudyFile = () => {
+          if (isGeneratingStudy.value) return;
           studyForm.file = null;
         };
 
+        watch(() => studyForm.file, () => {
+          studyError.value = '';
+          studyStatusMsg.value = '';
+          closeOcrPrompt();
+          discardOcrPartial(true);
+        });
+
+        watch(() => studyForm.text, () => {
+          studyError.value = '';
+        });
+
+        // Un error reemplaza cualquier mensaje de avance anterior
+        watch(studyError, (msg) => {
+          if (msg) studyStatusMsg.value = '';
+        });
+
         const submitStudyGenerator = async () => {
+          if (isGeneratingStudy.value) return;
           const hasFile = Boolean(studyForm.file);
           const trimmedText = (studyForm.text || '').trim();
+          studyError.value = '';
+          studyStatusMsg.value = '';
           if (!hasFile && trimmedText.length < 20) {
-            showNotify('error', 'Sube un documento (.pdf, .docx, .txt) o escribe un texto con contenido suficiente para generar las preguntas.');
+            studyError.value = 'Sube un documento, unas diapositivas o una imagen, o escribe un texto con contenido suficiente para generar las preguntas.';
             return;
           }
           if (studyTotalQuestions.value === 0) {
-            showNotify('error', 'Elige al menos 1 pregunta para generar.');
+            studyError.value = 'Elige al menos 1 pregunta para generar.';
+            return;
+          }
+
+          // Imagen o captura: se lee directo en el navegador
+          if (hasFile && isImageFile(studyForm.file)) {
+            await runImageOcrAndGenerate(studyForm.file);
             return;
           }
 
@@ -3578,47 +4340,42 @@
             formData.append('file', studyForm.file);
           }
           formData.append('text', trimmedText);
-          formData.append('mc_count', String(Math.max(0, Number(studyForm.mc_count) || 0)));
-          formData.append('tf_count', String(Math.max(0, Number(studyForm.tf_count) || 0)));
-          formData.append('open_count', String(Math.max(0, Number(studyForm.open_count) || 0)));
+          formData.append('mc_count', clampCount(studyForm.mc_count));
+          formData.append('tf_count', clampCount(studyForm.tf_count));
+          formData.append('open_count', clampCount(studyForm.open_count));
           formData.append('include_sub_items', String(Boolean(studyForm.include_sub_items)));
           formData.append('focus', studyForm.focus || 'mixto');
 
+          let needsOcrInfo = null;
           try {
             const res = await fetch('/api/generate-from-document', {
               method: 'POST',
               body: formData
             });
             const data = await res.json().catch(() => ({}));
-            if (!res.ok) {
-              throw new Error(data.detail || 'No pudimos generar las preguntas desde ese documento.');
-            }
+            const detailObj = data && typeof data.detail === 'object' && !Array.isArray(data.detail) ? data.detail : null;
 
-            const baseOffset = questions.value.length;
-            const generated = (data.questions || []).map((q, i) => normalizeQuestion(q, baseOffset + i));
-
-            if (studyForm.mode === 'replace' || questions.value.length === 0) {
-              questions.value = generated;
-              config.questions_per_topic = {};
+            if (data.needs_ocr === true || (detailObj && detailObj.needs_ocr === true)) {
+              if (studyForm.file && isPdfFile(studyForm.file)) {
+                needsOcrInfo = data.needs_ocr === true ? data : detailObj;
+              } else {
+                throw new Error('No encontramos texto que se pueda leer en este archivo. Si es un documento escaneado, guárdalo como PDF o súbelo como imagen.');
+              }
             } else {
-              questions.value = [...questions.value, ...generated];
+              if (!res.ok) {
+                throw new Error(readApiError(data, 'No pudimos generar las preguntas desde ese documento.'));
+              }
+              applyGeneratedQuestions(data, studyForm.file ? studyForm.file.name : 'Apuntes de clase');
             }
-
-            lastUploadedFilename.value = data.filename || (studyForm.file ? studyForm.file.name : 'Apuntes de clase');
-            syncTopicQuotas();
-            saveToLocalStorage();
-
-            const topicCount = Object.keys(data.topics || {}).length || Object.keys(topicsMap.value).length;
-            studyModalOpen.value = false;
-            currentStep.value = 1;
-            showNotify(
-              'success',
-              `Listo: creamos ${generated.length} preguntas con sus respuestas organizadas en ${topicCount} ${topicCount === 1 ? 'tema' : 'temas'}.`
-            );
           } catch (err) {
-            showNotify('error', err.message || 'Ocurrió un problema al generar las preguntas.');
+            studyError.value = err.message || 'Ocurrió un problema al generar las preguntas.';
           } finally {
             isGeneratingStudy.value = false;
+          }
+
+          // PDF escaneado o con fuente protegida: ofrecemos la lectura visual en el navegador
+          if (needsOcrInfo) {
+            await openOcrPrompt(needsOcrInfo);
           }
         };
 
@@ -4009,6 +4766,22 @@
           handleStudyFileDrop,
           clearStudyFile,
           submitStudyGenerator,
+          studyError,
+          studyStatusMsg,
+          studyIsImageFile,
+          ocrPrompt,
+          ocrForm,
+          ocrProgress,
+          ocrPartial,
+          ocrSelectedPages,
+          ocrEstimateLabel,
+          ocrLanguageOptions,
+          runBrowserOcrAndGenerate,
+          cancelOcr,
+          closeOcrPrompt,
+          useOcrPartialText,
+          discardOcrPartial,
+          closeStudyModal,
           helpModalOpen,
           activeHelpKey,
           helpGuideList,

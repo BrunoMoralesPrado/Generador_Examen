@@ -213,6 +213,26 @@ class ParseFileResponse(BaseModel):
     type_counts: Dict[str, int]
     questions: List[QuestionItem]
     warnings: List[str] = Field(default_factory=list)
+    needs_ocr: bool = Field(
+        default=False,
+        description="True cuando el PDF no tiene capa de texto legible y requiere OCR visual en el navegador",
+    )
+    page_count: int = Field(
+        default=0,
+        description="Total de páginas detectadas en el PDF cuando aplica OCR",
+    )
+    ocr_reason: Optional[str] = Field(
+        default=None,
+        description="Explicación humana de por qué el documento necesita lectura visual (OCR)",
+    )
+    detected_language: Optional[str] = Field(
+        default=None,
+        description="Idioma detectado automáticamente del material de estudio",
+    )
+    detected_terms: List[str] = Field(
+        default_factory=list,
+        description="Términos o conceptos clave detectados en el documento",
+    )
 
 
 class CustomTemplateConfig(BaseModel):
@@ -227,7 +247,7 @@ class CustomTemplateConfig(BaseModel):
 
 class StudyMaterialTextRequest(BaseModel):
     """Parámetros para generar preguntas y respuestas automáticamente desde apuntes o texto de estudio."""
-    text: str = Field(..., min_length=20, description="Texto o apuntes de estudio para generar preguntas")
+    text: str = Field(..., description="Texto o apuntes de estudio para generar preguntas")
     title: str = Field(default="Apuntes de clase", description="Nombre del tema o documento")
     mc_count: int = Field(default=5, ge=0, le=30)
     tf_count: int = Field(default=3, ge=0, le=30)
